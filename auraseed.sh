@@ -59,9 +59,17 @@ if [ -z "$FOUND_PYTHON" ] && [ -f "$CONFIG_FILE" ]; then
 
     PLATFORM_KEY="${OS_NAME}-${NORM_ARCH}"
 
-    # Extract URL and python subpath using grep/sed/awk
-    DOWNLOAD_URL=$(grep -A 10 "\"$PLATFORM_KEY\"" "$CONFIG_FILE" | grep '"url"' | head -n 1 | sed 's/.*"url": *"\([^"]*\)".*/\1/')
-    PYTHON_SUBPATH=$(grep -A 10 "\"$PLATFORM_KEY\"" "$CONFIG_FILE" | grep '"python_subpath"' | head -n 1 | sed 's/.*"python_subpath": *"\([^"]*\)".*/\1/')
+    # Extract URL and python subpath from the matched platform block in bootstrap.json
+    DOWNLOAD_URL=$(awk -v key="\"$PLATFORM_KEY\"" '
+        $0 ~ key { in_block=1; next }
+        in_block && /\}/ { exit }
+        in_block && /"url":/ { gsub(/.*"url": *"/, ""); gsub(/".*/, ""); print; exit }
+    ' "$CONFIG_FILE")
+    PYTHON_SUBPATH=$(awk -v key="\"$PLATFORM_KEY\"" '
+        $0 ~ key { in_block=1; next }
+        in_block && /\}/ { exit }
+        in_block && /"python_subpath":/ { gsub(/.*"python_subpath": *"/, ""); gsub(/".*/, ""); print; exit }
+    ' "$CONFIG_FILE")
     if [ -z "$PYTHON_SUBPATH" ]; then
         PYTHON_SUBPATH="bin/python"
     fi
@@ -82,12 +90,12 @@ if [ -z "$FOUND_PYTHON" ] && [ -f "$CONFIG_FILE" ]; then
             mkdir -p "$INSTALL_DIR"
         fi
 
-        TEMP_INSTALLER="/tmp/auraseed_installer_$(basename "$DOWNLOAD_URL")"
+        TEMP_INSTALLER="$(mktemp "${TMPDIR:-/tmp}/auraseed_installer_XXXXXX")"
         echo "[AuraSeed Bootstrapper] Downloading from $DOWNLOAD_URL..."
         if command -v curl >/dev/null 2>&1; then
-            curl -fL -o "$TEMP_INSTALLER" "$DOWNLOAD_URL"
+            curl -fL -o "$TEMP_INSTALLER" "$DOWNLOAD_URL" || { rm -f "$TEMP_INSTALLER"; exit 1; }
         elif command -v wget >/dev/null 2>&1; then
-            wget -O "$TEMP_INSTALLER" "$DOWNLOAD_URL"
+            wget -O "$TEMP_INSTALLER" "$DOWNLOAD_URL" || { rm -f "$TEMP_INSTALLER"; exit 1; }
         fi
 
         if [ -f "$TEMP_INSTALLER" ]; then
@@ -108,24 +116,27 @@ if [ -z "$FOUND_PYTHON" ] && [ -f "$CONFIG_FILE" ]; then
                 mkdir -p "$REG_DIR"
                 MANIFEST_FILE="$REG_DIR/environments.json"
                 # Write / update JSON manifest with minimal python call
+                AURASEED_MANIFEST_FILE="$MANIFEST_FILE" \
+                AURASEED_FOUND_PYTHON="$FOUND_PYTHON" \
+                AURASEED_INSTALL_DIR="$INSTALL_DIR" \
                 "$FOUND_PYTHON" -c "
 import json, os
-p = '$MANIFEST_FILE'
+p = os.environ['AURASEED_MANIFEST_FILE']
 data = {'version': '1.0', 'environments': {}}
 if os.path.exists(p):
     try:
-        with open(p, 'r') as f:
+        with open(p, 'r', encoding='utf-8') as f:
             data = json.load(f)
-    except Exception:
+    except (OSError, json.JSONDecodeError):
         pass
 data.setdefault('environments', {})['base_bootstrapped'] = {
     'name': 'base_bootstrapped',
-    'executable': '$FOUND_PYTHON',
-    'install_dir': '$INSTALL_DIR',
+    'executable': os.environ['AURASEED_FOUND_PYTHON'],
+    'install_dir': os.environ['AURASEED_INSTALL_DIR'],
     'distribution': 'miniconda',
     'bootstrapped': True
 }
-with open(p, 'w') as f:
+with open(p, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
 " 2>/dev/null
                 echo "[AuraSeed Bootstrapper] Registered bootstrapped Python in $MANIFEST_FILE."

@@ -2,6 +2,7 @@
 Tests for AuraSeed v1.1.0 Toolchain/Embedded Discoverers, Runtime Capability Prober,
 Atomic Discovery Cache, Path Sanitization, and Hardened MVenv Packaging/Merging.
 """
+
 import io
 import json
 import os
@@ -44,12 +45,20 @@ class TestToolchainsProberAndCache(unittest.TestCase):
         # Layout 1: uv, pyenv-win / pyenv, and pixi under injectable search_roots
         tc_root = self.temp_dir / "toolchains"
         if sys.platform == "win32":
-            uv_exe = self._make_fake_python(tc_root / "uv" / "python" / "cpython-3.12.4-windows-x86_64" / "python.exe")
-            pyenv_exe = self._make_fake_python(tc_root / "pyenv-win" / "versions" / "3.11.9" / "python.exe")
+            uv_exe = self._make_fake_python(
+                tc_root / "uv" / "python" / "cpython-3.12.4-windows-x86_64" / "python.exe"
+            )
+            pyenv_exe = self._make_fake_python(
+                tc_root / "pyenv-win" / "versions" / "3.11.9" / "python.exe"
+            )
             pixi_exe = self._make_fake_python(tc_root / ".pixi" / "envs" / "ml" / "python.exe")
         else:
-            uv_exe = self._make_fake_python(tc_root / "uv" / "python" / "cpython-3.12.4-linux-x86_64" / "bin" / "python3")
-            pyenv_exe = self._make_fake_python(tc_root / ".pyenv" / "versions" / "3.11.9" / "bin" / "python")
+            uv_exe = self._make_fake_python(
+                tc_root / "uv" / "python" / "cpython-3.12.4-linux-x86_64" / "bin" / "python3"
+            )
+            pyenv_exe = self._make_fake_python(
+                tc_root / ".pyenv" / "versions" / "3.11.9" / "bin" / "python"
+            )
             pixi_exe = self._make_fake_python(tc_root / ".pixi" / "envs" / "ml" / "bin" / "python")
 
         discoverer = ToolchainDiscoverer(search_roots=[tc_root])
@@ -74,7 +83,9 @@ class TestToolchainsProberAndCache(unittest.TestCase):
             )
         emb = EmbeddedAppDiscoverer(search_roots=[emb_root])
         emb_envs = list(emb.discover())
-        self.assertTrue(any(Path(e.executable).resolve() == blender_exe.resolve() for e in emb_envs))
+        self.assertTrue(
+            any(Path(e.executable).resolve() == blender_exe.resolve() for e in emb_envs)
+        )
 
     def test_capability_prober_scores_and_caches_interpreter(self) -> None:
         cache_path = self.temp_dir / "discovery_cache.json"
@@ -194,7 +205,9 @@ class TestToolchainsProberAndCache(unittest.TestCase):
         mgr.register_strategy(_FakeStrategy())
         prober = RuntimeCapabilityProber()
 
-        with mock.patch("auraseed.discovery.prober.subprocess.run", side_effect=fake_subprocess_run) as run_mock:
+        with mock.patch(
+            "auraseed.discovery.prober.subprocess.run", side_effect=fake_subprocess_run
+        ) as run_mock:
             mgr.run_discovery(probe_capabilities=True, use_cache=True, prober=prober, cache=cache)
             self.assertEqual(run_mock.call_count, 1)
 
@@ -247,8 +260,12 @@ class TestToolchainsProberAndCache(unittest.TestCase):
             mgr.import_bundle(sym_tar, target_name="sym-env")
 
         # repoint_callback invocation on merge_venvs
-        e1 = mgr.create_venv(MvenvCreateRequest(name="src-a", base_python=sys.executable, sovereign=False))
-        e2 = mgr.create_venv(MvenvCreateRequest(name="src-b", base_python=sys.executable, sovereign=False))
+        e1 = mgr.create_venv(
+            MvenvCreateRequest(name="src-a", base_python=sys.executable, sovereign=False)
+        )
+        e2 = mgr.create_venv(
+            MvenvCreateRequest(name="src-b", base_python=sys.executable, sovereign=False)
+        )
         self.assertEqual(e1.name, "src-a")
         self.assertEqual(e2.name, "src-b")
 

@@ -2,13 +2,28 @@ import json
 import logging
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, Dict, Optional
 
+from auraseed import __version__
 from auraseed.mvenv.manager import MvenvManager
 from auraseed.mvenv.models import MvenvRecord
 
 _LOG = logging.getLogger(__name__)
+
+
+def _validate_mvenv_name(mvenv_name: str) -> str:
+    if (
+        not mvenv_name
+        or mvenv_name in {".", ".."}
+        or "/" in mvenv_name
+        or "\\" in mvenv_name
+        or "\x00" in mvenv_name
+    ):
+        raise ValueError(f"Invalid mvenv name: {mvenv_name!r}")
+    return mvenv_name
 
 
 class P2PVenvClient:
@@ -21,16 +36,24 @@ class P2PVenvClient:
     def __init__(self, manager: Optional[MvenvManager] = None):
         self.manager = manager or MvenvManager()
 
-    def fetch_bundle_from_peer(self, peer_url: str, mvenv_name: str, force: bool = True) -> MvenvRecord:
+    def fetch_bundle_from_peer(
+        self, peer_url: str, mvenv_name: str, force: bool = True
+    ) -> MvenvRecord:
         """
         Fetches an mvenv bundle from a peer node and registers it in the local catalog.
         """
+        safe_name = _validate_mvenv_name(mvenv_name)
         base_url = peer_url.rstrip("/")
-        endpoint = f"{base_url}/api/v1/mvenv/{mvenv_name}/bundle"
+        encoded_name = urllib.parse.quote(safe_name, safe="")
+        endpoint = f"{base_url}/api/v1/mvenv/{encoded_name}/bundle"
 
-        temp_bundle = self.manager.root_path / f"peer_fetch_{mvenv_name}.tar.gz"
+        temp_bundle = (
+            self.manager.root_path / f".tmp_peer_fetch_{os.getpid()}_{uuid.uuid4().hex[:8]}.tar.gz"
+        )
 
-        req = urllib.request.Request(endpoint, headers={"User-Agent": "AuraSeed-P2P/0.2.0"})
+        req = urllib.request.Request(
+            endpoint, headers={"User-Agent": f"AuraSeed-P2P/{__version__}"}
+        )
         try:
             with urllib.request.urlopen(req, timeout=300) as response:
                 if getattr(response, "status", 200) != 200:
@@ -41,7 +64,7 @@ class P2PVenvClient:
                     while chunk := response.read(65536):
                         out_f.write(chunk)
 
-            rec = self.manager.import_bundle(temp_bundle, target_name=mvenv_name, force=force)
+            rec = self.manager.import_bundle(temp_bundle, target_name=safe_name, force=force)
             return rec
         finally:
             if temp_bundle.exists():
@@ -54,29 +77,28 @@ class P2PVenvClient:
         """
         Exports a local mvenv and pushes it to a peer node's AuraSeed API.
         """
-        rec = self.manager.get_venv(mvenv_name)
+        safe_name = _validate_mvenv_name(mvenv_name)
+        rec = self.manager.get_venv(safe_name)
         if not rec:
             raise KeyError(f"Local mvenv '{mvenv_name}' not found.")
 
-        bundle_path = self.manager.export_bundle(mvenv_name)
+        bundle_path = self.manager.export_bundle(safe_name)
         base_url = peer_url.rstrip("/")
         endpoint = f"{base_url}/api/v1/mvenv/bundle"
 
+        bundle_size = bundle_path.stat().st_size
         with open(bundle_path, "rb") as f:
-            data = f.read()
-
-        req = urllib.request.Request(
-            endpoint,
-            data=data,
-            headers={
-                "Content-Type": "application/gzip",
-                "X-Mvenv-Name": mvenv_name,
-                "Content-Length": str(len(data)),
-                "User-Agent": "AuraSeed-P2P/0.2.0"
-            },
-            method="POST"
-        )
-
-        with urllib.request.urlopen(req, timeout=300) as response:
-            resp_body = response.read().decode("utf-8")
-            return json.loads(resp_body)
+            req = urllib.request.Request(
+                endpoint,
+                data=f,
+                headers={
+                    "Content-Type": "application/gzip",
+                    "X-Mvenv-Name": safe_name,
+                    "Content-Length": str(bundle_size),
+                    "User-Agent": f"AuraSeed-P2P/{__version__}",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=300) as response:
+                resp_body = response.read().decode("utf-8")
+                return json.loads(resp_body)

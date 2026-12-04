@@ -3,11 +3,14 @@ AuraSeed HTTP/REST API Server.
 Zero external runtime dependencies (Python standard library only).
 Complies with the independent, version-controlled OpenAPI specification.
 """
+
 import json
 import logging
 import os
 import shutil
+import tarfile
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -20,6 +23,7 @@ from auraseed.mvenv.manager import MvenvManager
 from auraseed.mvenv.models import MvenvCreateRequest
 
 _LOG = logging.getLogger(__name__)
+MAX_REQUEST_BODY_BYTES = 256 * 1024 * 1024
 
 
 def _allowed_loopback_origin(origin: Optional[str], host_header: Optional[str]) -> Optional[str]:
@@ -45,6 +49,7 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
     """
     Zero-dependency HTTP/REST API request handler for AuraSeed discovery and mvenv operations.
     """
+
     server_version = f"AuraSeed-API/{__version__}"
 
     @property
@@ -64,7 +69,9 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Mvenv-Name")
+        self.send_header(
+            "Access-Control-Allow-Headers", "Content-Type, Authorization, X-Mvenv-Name"
+        )
 
     def _send_json(self, status_code: int, data: Any) -> None:
         payload = json.dumps(data, indent=2).encode("utf-8")
@@ -91,15 +98,18 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
         # Health probe
         if path == "/health" or path == "":
             grid_info = detect_grid()
-            self._send_json(200, {
-                "status": "ok",
-                "service": "auraseed",
-                "version": __version__,
-                "is_grid_connected": grid_info.is_on_grid if grid_info else False,
-                "node_id": grid_info.node_id if grid_info else None,
-                "mvenv_root": str(self.manager.root_path),
-                "mvenv_count": len(self.manager.list_venvs()),
-            })
+            self._send_json(
+                200,
+                {
+                    "status": "ok",
+                    "service": "auraseed",
+                    "version": __version__,
+                    "is_grid_connected": grid_info.is_on_grid if grid_info else False,
+                    "node_id": grid_info.node_id if grid_info else None,
+                    "mvenv_root": str(self.manager.root_path),
+                    "mvenv_count": len(self.manager.list_venvs()),
+                },
+            )
             return
 
         # Independent OpenAPI specification artifacts
@@ -144,8 +154,11 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                     use_cache=use_cache,
                 )
             except Exception as exc:
-                _LOG.warning("Discovery failed for adapter %s, falling back to best interpreter: %s", adapter, exc)
-                envs = [self.manager._discover_best_interpreter()]
+                _LOG.warning("Discovery failed for adapter %s: %s", adapter, exc)
+                if (adapter or "all").strip().lower() == "all":
+                    envs = [self.manager._discover_best_interpreter()]
+                else:
+                    envs = []
             discovered: List[Dict[str, Any]] = []
             for e in envs:
                 item: Dict[str, Any] = {
@@ -154,6 +167,8 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                     "executable": str(e.executable),
                     "version": e.version,
                     "source_type": e.source_type,
+                    "site_packages": [str(p) for p in e.site_packages],
+                    "metadata": dict(e.metadata or {}),
                 }
                 if e.capabilities is not None:
                     item["capabilities"] = e.capabilities.to_dict()
@@ -169,7 +184,8 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
 
         # Single mvenv inspection: /api/v1/mvenv/{name}
         if path.startswith("/api/v1/mvenv/"):
-            parts = path[len("/api/v1/mvenv/"):].split("/")
+            raw_parts = path[len("/api/v1/mvenv/") :].split("/")
+            parts = [urllib.parse.unquote(p) for p in raw_parts]
             name = parts[0]
 
             if len(parts) == 1:
@@ -182,8 +198,23 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
 
             # Verification: /api/v1/mvenv/{name}/verify
             if len(parts) == 2 and parts[1] == "verify":
+                if not self.manager.get_venv(name):
+                    self._send_error(404, f"Managed environment '{name}' not found.")
+                    return
                 res = self.manager.verify_venv(name)
                 self._send_json(200 if res.get("valid") else 400, res)
+                return
+
+            # Provenance: /api/v1/mvenv/{name}/provenance
+            if len(parts) == 2 and parts[1] == "provenance":
+                if not self.manager.get_venv(name):
+                    self._send_error(404, f"Managed environment '{name}' not found.")
+                    return
+                try:
+                    prov = self.manager.get_mvenv_provenance(name)
+                    self._send_json(200, prov.to_dict())
+                except Exception as ex:
+                    self._send_error(500, f"Failed to inspect provenance: {ex}")
                 return
 
             # Download bundle: /api/v1/mvenv/{name}/bundle
@@ -197,8 +228,11 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                     file_size = os.path.getsize(bundle_file)
                     self.send_response(200)
                     self.send_header("Content-Type", "application/gzip")
-                    self.send_header("Content-Disposition", f'attachment; filename="{bundle_file.name}"')
+                    self.send_header(
+                        "Content-Disposition", f'attachment; filename="{bundle_file.name}"'
+                    )
                     self.send_header("Content-Length", str(file_size))
+                    self._send_cors_headers()
                     self.end_headers()
                     with open(bundle_file, "rb") as f:
                         shutil.copyfileobj(f, self.wfile)
@@ -209,23 +243,42 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
 
         self._send_error(404, f"Endpoint not found: {path}")
 
+    def _read_request_body(self) -> Optional[bytes]:
+        raw_len = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(raw_len)
+        except ValueError:
+            self._send_error(400, f"Invalid Content-Length header: {raw_len!r}")
+            return None
+        if content_length < 0:
+            self._send_error(400, "Negative Content-Length is not permitted.")
+            return None
+        if content_length > MAX_REQUEST_BODY_BYTES:
+            self._send_error(413, f"Request body exceeds limit ({MAX_REQUEST_BODY_BYTES} bytes).")
+            return None
+        return self.rfile.read(content_length) if content_length > 0 else b""
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/")
 
-        content_length = int(self.headers.get("Content-Length", 0))
-        body_bytes = self.rfile.read(content_length) if content_length > 0 else b""
+        body_bytes = self._read_request_body()
+        if body_bytes is None:
+            return
 
         # Streamable HTTP MCP endpoint: POST /mcp
         if path in ("/mcp", "/api/v1/mcp"):
             try:
                 msg = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
-            except Exception as e:
-                self._send_json(400, {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": f"Parse error: {e}"}
-                })
+            except (UnicodeDecodeError, json.JSONDecodeError) as e:
+                self._send_json(
+                    400,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": f"Parse error: {e}"},
+                    },
+                )
                 return
 
             mcp_srv = getattr(self.server, "mcp_server", None) or AuraSeedMcpServer(self.manager)
@@ -256,8 +309,11 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/mvenv":
             try:
                 data = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
-            except Exception:
+            except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send_error(400, "Invalid JSON body.")
+                return
+            if not isinstance(data, dict):
+                self._send_error(400, "Request body must be a JSON object.")
                 return
 
             name = data.get("name")
@@ -265,22 +321,37 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                 self._send_error(400, "Missing required field 'name'.")
                 return
 
+            raw_pkgs = data.get("packages")
+            if raw_pkgs is not None:
+                if not isinstance(raw_pkgs, list) or any(
+                    not isinstance(p, str) or p.strip().startswith("-") for p in raw_pkgs
+                ):
+                    self._send_error(
+                        400,
+                        "Invalid 'packages': must be a list of package specifiers without leading '-' flags.",
+                    )
+                    return
+
             req = MvenvCreateRequest(
                 name=name,
                 base_python=data.get("base_python") or data.get("basePython"),
-                packages=data.get("packages"),
+                packages=raw_pkgs,
                 requirements_file=data.get("requirements_file") or data.get("requirementsFile"),
                 sovereign=data.get("sovereign", True),
                 force=data.get("force", False),
                 target_dir=data.get("target_dir") or data.get("targetDir"),
                 tags=data.get("tags"),
                 python_spec=data.get("python_spec") or data.get("pythonSpec"),
-                adapter=data.get("adapter", "all")
+                adapter=data.get("adapter", "all"),
             )
 
             try:
                 rec = self.manager.create_venv(req)
                 self._send_json(201, rec.to_dict())
+            except FileExistsError as ex:
+                self._send_error(409, f"Managed environment already exists: {ex}")
+            except (ValueError, FileNotFoundError) as ex:
+                self._send_error(400, f"Invalid mvenv create request: {ex}")
             except Exception as ex:
                 self._send_error(500, f"Failed to create mvenv: {ex}")
             return
@@ -289,7 +360,7 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/mvenv/merge":
             try:
                 data = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
-            except Exception:
+            except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send_error(400, "Invalid JSON body.")
                 return
 
@@ -299,8 +370,16 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                 self._send_error(400, "Missing required fields 'sources' or 'target'.")
                 return
 
-            delete_sources = bool(data.get("delete_sources", False))
-            repoint_apps = bool(data.get("repoint_apps", True))
+            delete_sources = bool(
+                data.get("delete_sources")
+                if "delete_sources" in data
+                else data.get("deleteSources", False)
+            )
+            repoint_apps = bool(
+                data.get("repoint_apps")
+                if "repoint_apps" in data
+                else data.get("repointApps", True)
+            )
 
             try:
                 res = self.manager.merge_venvs(
@@ -311,44 +390,76 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                     repoint_callback=self.repoint_callback,
                 )
                 self._send_json(200, res)
+            except KeyError as ex:
+                self._send_error(404, f"Source mvenv not found: {ex}")
+            except ValueError as ex:
+                self._send_error(400, f"Invalid merge request: {ex}")
             except Exception as ex:
-                self._send_error(400, f"Failed to merge mvenvs: {ex}")
+                self._send_error(500, f"Failed to merge mvenvs: {ex}")
             return
 
         # Upload / import bundle: POST /api/v1/mvenv/bundle
         if path == "/api/v1/mvenv/bundle":
             target_name = self.headers.get("X-Mvenv-Name")
-            temp_bundle = self.manager.root_path / f"temp_{os.getpid()}_{urllib.parse.quote_plus(target_name or 'bundle')}.tar.gz"
+            temp_bundle = (
+                self.manager.root_path / f".tmp_upload_{os.getpid()}_{uuid.uuid4().hex[:8]}.tar.gz"
+            )
             try:
                 with open(temp_bundle, "wb") as f:
                     f.write(body_bytes)
                 rec = self.manager.import_bundle(temp_bundle, target_name=target_name, force=True)
-                if temp_bundle.exists():
-                    os.remove(temp_bundle)
                 self._send_json(201, rec.to_dict())
+            except FileExistsError as ex:
+                self._send_error(409, f"Target mvenv already exists: {ex}")
+            except (ValueError, tarfile.TarError, EOFError) as ex:
+                self._send_error(400, f"Invalid bundle upload: {ex}")
             except Exception as ex:
+                self._send_error(500, f"Failed to import bundle: {ex}")
+            finally:
                 if temp_bundle.exists():
                     try:
                         os.remove(temp_bundle)
                     except OSError as cleanup_ex:
-                        _LOG.warning("Failed to remove temporary bundle %s: %s", temp_bundle, cleanup_ex)
-                self._send_error(500, f"Failed to import bundle: {ex}")
+                        _LOG.warning(
+                            "Failed to remove temporary bundle %s: %s", temp_bundle, cleanup_ex
+                        )
             return
 
         # Install packages: POST /api/v1/mvenv/{name}/install
         if path.startswith("/api/v1/mvenv/") and path.endswith("/install"):
-            parts = path[len("/api/v1/mvenv/"):].split("/")
+            raw_parts = path[len("/api/v1/mvenv/") :].split("/")
+            parts = [urllib.parse.unquote(p) for p in raw_parts]
+            if len(parts) != 2 or parts[1] != "install":
+                self._send_error(404, f"Endpoint not found: {path}")
+                return
             name = parts[0]
 
             try:
                 data = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
-            except Exception:
+            except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send_error(400, "Invalid JSON body.")
+                return
+            if not isinstance(data, dict):
+                self._send_error(400, "Request body must be a JSON object.")
                 return
 
             packages = data.get("packages", [])
             requirements = data.get("requirements")
-            upgrade = data.get("upgrade", False)
+            upgrade = bool(data.get("upgrade", False))
+            if not isinstance(packages, list) or any(
+                not isinstance(p, str) or p.strip().startswith("-") for p in packages
+            ):
+                self._send_error(
+                    400,
+                    "Invalid 'packages': must be a list of package requirement strings without CLI flags.",
+                )
+                return
+            if requirements is not None:
+                if not isinstance(requirements, str) or not Path(requirements).is_file():
+                    self._send_error(
+                        400, f"Requirements file not found or invalid: {requirements!r}"
+                    )
+                    return
 
             try:
                 if requirements:
@@ -356,6 +467,10 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                 else:
                     rec = self.manager.install_packages(name, packages, upgrade=upgrade)
                 self._send_json(200, rec.to_dict())
+            except KeyError as ex:
+                self._send_error(404, str(ex))
+            except (ValueError, FileNotFoundError) as ex:
+                self._send_error(400, f"Invalid install request: {ex}")
             except Exception as ex:
                 self._send_error(500, f"Failed to install packages: {ex}")
             return
@@ -368,7 +483,12 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
 
         # Delete mvenv: DELETE /api/v1/mvenv/{name}
         if path.startswith("/api/v1/mvenv/"):
-            name = path[len("/api/v1/mvenv/"):].split("/")[0]
+            raw_parts = path[len("/api/v1/mvenv/") :].split("/")
+            parts = [urllib.parse.unquote(p) for p in raw_parts]
+            if len(parts) != 1 or not parts[0]:
+                self._send_error(404, f"Endpoint not found: {path}")
+                return
+            name = parts[0]
             deleted = self.manager.delete_venv(name)
             if deleted:
                 self._send_json(200, {"success": True, "message": f"Mvenv '{name}' deleted."})
@@ -386,21 +506,27 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
 try:
     from auragrid import auragrid_service, auragrid_method
 except ImportError:
+
     def auragrid_service(name: str = "", description: str = ""):
         def deco(cls):
             cls._service_name = name
             cls._service_description = description
             return cls
+
         return deco
 
     def auragrid_method(name: str = ""):
         def deco(fn):
             fn._method_name = name
             return fn
+
         return deco
 
 
-@auragrid_service(name="AuraSeed", description="Managed virtual environment (mvenv) creation, isolation, and pruning")
+@auragrid_service(
+    name="AuraSeed",
+    description="Managed virtual environment (mvenv) creation, isolation, and pruning",
+)
 class AuraSeedMasService:
     """AuraGrid MAS for managing virtual environments natively without standalone HTTP server."""
 
@@ -414,7 +540,11 @@ class AuraSeedMasService:
 
     @auragrid_method(name="GetHealth")
     def get_health(self) -> dict:
-        return {"status": "Healthy", "service": "AuraSeed", "root_path": str(self.manager.root_path)}
+        return {
+            "status": "Healthy",
+            "service": "AuraSeed",
+            "root_path": str(self.manager.root_path),
+        }
 
     @auragrid_method(name="PruneStale")
     def prune_stale(self, hours: float = 24.0) -> dict:
@@ -444,7 +574,9 @@ def run_api_server(
     manager: Optional[MvenvManager] = None,
     repoint_callback: Optional[Callable[[List[str], str], List[str]]] = None,
 ) -> None:
-    server = create_api_server(host=host, port=port, manager=manager, repoint_callback=repoint_callback)
+    server = create_api_server(
+        host=host, port=port, manager=manager, repoint_callback=repoint_callback
+    )
     bind_host, actual_port = server.server_address[:2]
     print(f"[AuraSeed API] Listening on http://{bind_host}:{actual_port}/")
     print(f"[AuraSeed API] Mvenv root: {server.mvenv_manager.root_path}")

@@ -10,6 +10,7 @@ from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.artifacts import write_seed_manifest, generate_launchers
 from auraseed.models import SeedManifest
 
+
 @unittest.skipUnless(sys.platform == "win32", "ArcGIS Pro integration test requires Windows")
 class TestArcProIntegrationAndSovereignty(unittest.TestCase):
     def setUp(self):
@@ -81,7 +82,10 @@ class TestArcProIntegrationAndSovereignty(unittest.TestCase):
 
         # 3. Copy pre-installed networking/cryptography dependencies from user/conda site-packages
         dep_sources = [
-            Path(os.environ.get("APPDATA", "")) / "Python" / f"Python{sys.version_info.major}{sys.version_info.minor}" / "site-packages",
+            Path(os.environ.get("APPDATA", ""))
+            / "Python"
+            / f"Python{sys.version_info.major}{sys.version_info.minor}"
+            / "site-packages",
             Path(r"C:\projects\portabella\conda\Lib\site-packages"),
             Path(r"C:\Program Files\QGIS 3.40.8\apps\Python312\Lib\site-packages"),
         ]
@@ -105,11 +109,11 @@ class TestArcProIntegrationAndSovereignty(unittest.TestCase):
         arcpy_dir.mkdir(parents=True, exist_ok=True)
         (arcpy_dir / "__init__.py").write_text(
             '__version__ = "3.3.0"\n'
-            'class SpatialReference:\n'
-            '    def __init__(self, wkid):\n'
-            '        self.factoryCode = wkid\n'
+            "class SpatialReference:\n"
+            "    def __init__(self, wkid):\n"
+            "        self.factoryCode = wkid\n"
             'def CheckOutExtension(name): return "CheckedOut"\n',
-            encoding="utf-8"
+            encoding="utf-8",
         )
 
         # 5. Add mock ArcGIS native C-extension DLL
@@ -127,8 +131,12 @@ class TestArcProIntegrationAndSovereignty(unittest.TestCase):
 
         # 1. Discovery (using explicit search_paths into disposable Conda/ESRI runtime)
         discoverer = ArcProDiscoverer(search_paths=[self.disposable_src])
-        envs = [e for e in discoverer.discover() if "disposable_esri_src" in str(e.executable).lower()]
-        self.assertEqual(len(envs), 1, "Expected ArcProDiscoverer to locate disposable ESRI runtime.")
+        envs = [
+            e for e in discoverer.discover() if "disposable_esri_src" in str(e.executable).lower()
+        ]
+        self.assertEqual(
+            len(envs), 1, "Expected ArcProDiscoverer to locate disposable ESRI runtime."
+        )
         target_env = envs[0]
         self.assertEqual(target_env.source_type, "arcpro_adapter")
         self.assertTrue(target_env.metadata.get("is_conda"))
@@ -145,7 +153,7 @@ class TestArcProIntegrationAndSovereignty(unittest.TestCase):
             target_env_id=target_env.id,
             version=target_env.version,
             source_type=target_env.source_type,
-            is_default=True
+            is_default=True,
         )
         write_seed_manifest(self.disposable_venv, manifest)
         generate_launchers(self.disposable_venv)
@@ -166,12 +174,17 @@ class TestArcProIntegrationAndSovereignty(unittest.TestCase):
         cmd = [
             str(venv_py),
             "-c",
-            "import sys; print('SURVIVAL_EXE:', sys.executable); import arcgis; print('ARCGIS_VERSION:', getattr(arcgis, '__version__', 'loaded')); import arcpy; print('ARCPY_SR:', arcpy.SpatialReference(4326).factoryCode)"
+            "import sys; print('SURVIVAL_EXE:', sys.executable); import arcgis; print('ARCGIS_VERSION:', getattr(arcgis, '__version__', 'loaded')); import arcpy; print('ARCPY_SR:', arcpy.SpatialReference(4326).factoryCode)",
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        self.assertEqual(res.returncode, 0, f"Sovereign venv execution failed after ESRI host deletion: {res.stderr}\nStdout: {res.stdout}")
+        self.assertEqual(
+            res.returncode,
+            0,
+            f"Sovereign venv execution failed after ESRI host deletion: {res.stderr}\nStdout: {res.stdout}",
+        )
         self.assertIn("ARCGIS_VERSION:", res.stdout)
         self.assertIn("ARCPY_SR: 4326", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

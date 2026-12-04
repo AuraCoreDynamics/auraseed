@@ -27,8 +27,10 @@ class LinuxRegistryAdapter(BaseOSRegistryAdapter):
         bin_dir: Optional[Path] = None,
     ) -> None:
         xdg = os.environ.get("XDG_CONFIG_HOME")
-        self.config_dir = Path(config_dir) if config_dir else (
-            (Path(xdg) / "auraseed") if xdg else (Path.home() / ".config" / "auraseed")
+        self.config_dir = (
+            Path(config_dir)
+            if config_dir
+            else ((Path(xdg) / "auraseed") if xdg else (Path.home() / ".config" / "auraseed"))
         )
         self.bin_dir = Path(bin_dir) if bin_dir else (Path.home() / ".local" / "bin")
         self._registry = RegistryManager(self.config_dir)

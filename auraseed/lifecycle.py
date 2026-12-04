@@ -69,7 +69,9 @@ def _win_delete_registry_tree(subkey: str) -> List[str]:
 
     def _recurse(path: str) -> None:
         try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ | winreg.KEY_WRITE)
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ | winreg.KEY_WRITE
+            )
         except OSError:
             return
 
@@ -204,7 +206,11 @@ def _win_add_path_dir(bin_dir: Path, env_subkey: str = "Environment") -> bool:
             if any(os.path.normcase(os.path.normpath(s.strip())) == norm_target for s in parts):
                 return False
             parts.append(resolved_str)
-            reg_type = cur_type if cur_type in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) else winreg.REG_EXPAND_SZ
+            reg_type = (
+                cur_type
+                if cur_type in (winreg.REG_SZ, winreg.REG_EXPAND_SZ)
+                else winreg.REG_EXPAND_SZ
+            )
             winreg.SetValueEx(key, "Path", 0, reg_type, ";".join(parts))
             return True
     except OSError:
@@ -297,7 +303,9 @@ def resolve_user_start_menu_dir(start_menu_dir: Optional[Path] = None) -> Path:
                         return Path(expanded).resolve()
             except OSError:
                 continue
-        return (_default_roaming_app_data(home) / "Microsoft" / "Windows" / "Start Menu" / "Programs").resolve()
+        return (
+            _default_roaming_app_data(home) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        ).resolve()
 
     if sys_name == "darwin":
         return (home / "Applications").resolve()
@@ -309,7 +317,9 @@ def resolve_user_start_menu_dir(start_menu_dir: Optional[Path] = None) -> Path:
 
 def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
     """Trigger OS shell / Start Menu / desktop-entry cache refresh without ctypes/winapi."""
-    resolved_dir = Path(target_dir).resolve() if target_dir is not None else resolve_user_start_menu_dir()
+    resolved_dir = (
+        Path(target_dir).resolve() if target_dir is not None else resolve_user_start_menu_dir()
+    )
     if resolved_dir.exists():
         try:
             os.utime(resolved_dir, None)
@@ -325,9 +335,9 @@ def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
                 "using System;\n"
                 "using System.Runtime.InteropServices;\n"
                 "public static class AuraShellRefresh {\n"
-                "  [DllImport(\"shell32.dll\", CharSet = CharSet.Unicode)]\n"
+                '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]\n'
                 "  public static extern void SHChangeNotify(uint wEventId, uint uFlags, string dwItem1, IntPtr dwItem2);\n"
-                "  [DllImport(\"user32.dll\", SetLastError = true, CharSet = CharSet.Unicode)]\n"
+                '  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]\n'
                 "  public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);\n"
                 "}\n"
                 "'@;\n"
@@ -349,7 +359,11 @@ def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
                     timeout=15,
                 )
                 if proc.returncode == 0:
-                    return {"refreshed": True, "method": "SHChangeNotify+WM_SETTINGCHANGE", "target_dir": str(resolved_dir)}
+                    return {
+                        "refreshed": True,
+                        "method": "SHChangeNotify+WM_SETTINGCHANGE",
+                        "target_dir": str(resolved_dir),
+                    }
             except (OSError, subprocess.SubprocessError):
                 pass
         return {"refreshed": True, "method": "utime_fallback", "target_dir": str(resolved_dir)}
@@ -358,8 +372,18 @@ def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
         updater = shutil.which("update-desktop-database")
         if updater and resolved_dir.exists():
             try:
-                subprocess.run([updater, str(resolved_dir)], capture_output=True, text=True, shell=False, timeout=15)
-                return {"refreshed": True, "method": "update-desktop-database", "target_dir": str(resolved_dir)}
+                subprocess.run(
+                    [updater, str(resolved_dir)],
+                    capture_output=True,
+                    text=True,
+                    shell=False,
+                    timeout=15,
+                )
+                return {
+                    "refreshed": True,
+                    "method": "update-desktop-database",
+                    "target_dir": str(resolved_dir),
+                }
             except (OSError, subprocess.SubprocessError):
                 pass
         return {"refreshed": True, "method": "utime", "target_dir": str(resolved_dir)}
@@ -383,7 +407,9 @@ def register_start_menu_launcher(
     """Register an application or AuraSeed launcher in the user's Start Menu and refresh OS cache."""
     safe_id = _validate_name(app_name, "app_name")
     label = (display_name or safe_id).strip()
-    safe_label = "".join(ch if ch not in '<>:"/\\|?*\x00' else "_" for ch in label).strip() or safe_id
+    safe_label = (
+        "".join(ch if ch not in '<>:"/\\|?*\x00' else "_" for ch in label).strip() or safe_id
+    )
     target = Path(target_path).resolve()
     workdir = Path(working_dir).resolve() if working_dir is not None else target.parent
     resolved_icon: Optional[Path] = None
@@ -447,7 +473,10 @@ def register_start_menu_launcher(
     elif sys_name == "darwin":
         cmd_path = menu_dir / f"{safe_label}.command"
         args_part = f" {arguments}" if arguments else ""
-        cmd_path.write_text(f'#!/bin/sh\ncd "{workdir}" || exit 1\nexec "{target}"{args_part} "$@"\n', encoding="utf-8")
+        cmd_path.write_text(
+            f'#!/bin/sh\ncd "{workdir}" || exit 1\nexec "{target}"{args_part} "$@"\n',
+            encoding="utf-8",
+        )
         os.chmod(cmd_path, 0o755)
         shortcut_path = cmd_path
     else:
@@ -517,7 +546,14 @@ def _cleanup_shortcuts_for_names(
     posix_bin_dir: Optional[Path] = None,
 ) -> List[str]:
     removed: List[str] = []
-    name_set = {n.strip().lower() for n in names if n and n.strip()}
+    raw_names = [n.strip() for n in names if n and n.strip()]
+    name_set = {n.lower() for n in raw_names}
+    variant_names = (
+        set(raw_names)
+        | name_set
+        | {f"auraseed-{n}" for n in raw_names}
+        | {f"auraseed-{n}" for n in name_set}
+    )
     if not name_set:
         return removed
 
@@ -525,18 +561,16 @@ def _cleanup_shortcuts_for_names(
     candidates: List[Path] = []
     for d_dir in _resolve_desktop_dirs(desktop_dir):
         if d_dir.exists():
-            for name in name_set:
+            for n_var in variant_names:
                 for ext in (".cmd", ".bat", ".lnk", ".desktop"):
-                    candidates.append(d_dir / f"{name}{ext}")
-                    candidates.append(d_dir / f"auraseed-{name}{ext}")
+                    candidates.append(d_dir / f"{n_var}{ext}")
 
     sm_dir = resolve_user_start_menu_dir(start_menu_dir)
     if sm_dir.exists():
-        for name in name_set:
+        for n_var in variant_names:
             for ext in (".cmd", ".bat", ".lnk", ".desktop", ".command"):
-                candidates.append(sm_dir / f"{name}{ext}")
-                candidates.append(sm_dir / f"auraseed-{name}{ext}")
-                candidates.append(sm_dir / "AuraSeed" / f"{name}{ext}")
+                candidates.append(sm_dir / f"{n_var}{ext}")
+                candidates.append(sm_dir / "AuraSeed" / f"{n_var}{ext}")
         seed_sm = sm_dir / "AuraSeed"
         if "auraseed" in name_set and seed_sm.exists() and seed_sm.is_dir():
             shutil.rmtree(seed_sm, ignore_errors=True)
@@ -619,7 +653,10 @@ def cleanup_legacy_app(
                 if mgr.get_venv(candidate_mvenv) is not None and mgr.delete_venv(candidate_mvenv):
                     removed_paths.append(str(mvenvs_root / candidate_mvenv))
                     found = True
-        for extra_venv in (dot_auraseed / "venvs" / safe_name, dot_auraseed / "venvs" / f"auraseed-{safe_name}"):
+        for extra_venv in (
+            dot_auraseed / "venvs" / safe_name,
+            dot_auraseed / "venvs" / f"auraseed-{safe_name}",
+        ):
             if extra_venv.exists():
                 shutil.rmtree(extra_venv, ignore_errors=True)
                 removed_paths.append(str(extra_venv))
@@ -880,11 +917,7 @@ def install_auraseed_standalone(
                 shell=False,
             )
 
-    venv_py = (
-        target_dir / "Scripts" / "python.exe"
-        if is_win
-        else target_dir / "bin" / "python"
-    )
+    venv_py = target_dir / "Scripts" / "python.exe" if is_win else target_dir / "bin" / "python"
     if not venv_py.exists() and not is_win:
         venv_py = target_dir / "bin" / "python3"
     if not venv_py.exists():
@@ -897,7 +930,14 @@ def install_auraseed_standalone(
     )
     pip_cmd: List[str] = [str(venv_py), "-m", "pip", "install"]
     if wheelhouse_dir is not None:
-        pip_cmd.extend(["--no-index", "--find-links", str(Path(wheelhouse_dir).resolve()), "--no-build-isolation"])
+        pip_cmd.extend(
+            [
+                "--no-index",
+                "--find-links",
+                str(Path(wheelhouse_dir).resolve()),
+                "--no-build-isolation",
+            ]
+        )
     if editable and resolved_src.exists():
         pip_cmd.extend(["-e", str(resolved_src)])
     elif resolved_src.exists() and (resolved_src / "pyproject.toml").exists():
@@ -907,28 +947,25 @@ def install_auraseed_standalone(
 
     res = subprocess.run(pip_cmd, capture_output=True, text=True, shell=False, timeout=300)
     if res.returncode != 0:
-        raise RuntimeError(f"Failed installing AuraSeed into standalone venv: {res.stderr or res.stdout}")
+        raise RuntimeError(
+            f"Failed installing AuraSeed into standalone venv: {res.stderr or res.stdout}"
+        )
 
     bin_dir = target_dir / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     if is_win:
         (bin_dir / "auraseed.bat").write_text(
-            "@echo off\r\n"
-            f'set "AURASEED_HOME={data_root}"\r\n'
-            f'"{venv_py}" -m auraseed %*\r\n',
+            f'@echo off\r\nset "AURASEED_HOME={data_root}"\r\n"{venv_py}" -m auraseed %*\r\n',
             encoding="utf-8",
         )
         (bin_dir / "auraseed.ps1").write_text(
-            f'$env:AURASEED_HOME = "{data_root}"\n'
-            f'& "{venv_py}" -m auraseed @args\n',
+            f'$env:AURASEED_HOME = "{data_root}"\n& "{venv_py}" -m auraseed @args\n',
             encoding="utf-8",
         )
     else:
         sh_path = bin_dir / "auraseed"
         sh_path.write_text(
-            "#!/bin/sh\n"
-            f'export AURASEED_HOME="{data_root}"\n'
-            f'exec "{venv_py}" -m auraseed "$@"\n',
+            f'#!/bin/sh\nexport AURASEED_HOME="{data_root}"\nexec "{venv_py}" -m auraseed "$@"\n',
             encoding="utf-8",
         )
         os.chmod(sh_path, 0o755)
@@ -949,7 +986,9 @@ def install_auraseed_standalone(
     if register_os and is_win:
         import winreg
 
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{registry_root_key}\\Environments\\standalone") as env_k:
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER, f"{registry_root_key}\\Environments\\standalone"
+        ) as env_k:
             with winreg.CreateKey(env_k, "InstallPath") as ip_k:
                 winreg.SetValue(ip_k, "", winreg.REG_SZ, str(target_dir))
                 winreg.SetValueEx(ip_k, "ExecutablePath", 0, winreg.REG_SZ, str(venv_py))
@@ -980,7 +1019,9 @@ def install_auraseed_standalone(
                 winreg.KEY_READ | winreg.KEY_SET_VALUE,
             ) as hkcu_env:
                 winreg.SetValueEx(hkcu_env, "AURASEED_HOME", 0, winreg.REG_SZ, str(data_root))
-                winreg.SetValueEx(hkcu_env, "AURASEED_STANDALONE_DIR", 0, winreg.REG_SZ, str(target_dir))
+                winreg.SetValueEx(
+                    hkcu_env, "AURASEED_STANDALONE_DIR", 0, winreg.REG_SZ, str(target_dir)
+                )
         except OSError:
             pass
         if add_to_path:
@@ -989,6 +1030,8 @@ def install_auraseed_standalone(
     start_menu_info: Optional[Dict[str, Any]] = None
     if create_start_menu:
         launcher_bin = (bin_dir / "auraseed.bat") if is_win else (bin_dir / "auraseed")
+        ico_candidate = Path(__file__).resolve().parent / "assets" / "auraseed.ico"
+        seed_icon = ico_candidate if ico_candidate.is_file() else None
         start_menu_info = register_start_menu_launcher(
             app_name="auraseed",
             target_path=launcher_bin,
@@ -996,6 +1039,7 @@ def install_auraseed_standalone(
             arguments="gui",
             working_dir=data_root,
             description="AuraSeed MVenv Manager & Runtime Discovery",
+            icon_path=seed_icon,
             subfolder="AuraSeed",
             start_menu_dir=start_menu_dir,
             refresh_cache=True,
@@ -1009,4 +1053,3 @@ def install_auraseed_standalone(
         "cache_refresh": start_menu_info.get("cache_refresh") if start_menu_info else None,
         "receipt_path": str(receipt_path),
     }
-

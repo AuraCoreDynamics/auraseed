@@ -10,7 +10,10 @@ from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.artifacts import write_seed_manifest, generate_launchers
 from auraseed.models import SeedManifest
 
-@unittest.skipUnless(sys.platform == "win32", "Windows operational sovereignty test requires Windows")
+
+@unittest.skipUnless(
+    sys.platform == "win32", "Windows operational sovereignty test requires Windows"
+)
 class TestWindowsIntegrationAndSovereignty(unittest.TestCase):
     def setUp(self):
         self.temp_root = Path("C:/temp")
@@ -61,8 +64,14 @@ class TestWindowsIntegrationAndSovereignty(unittest.TestCase):
         try:
             os.environ["PATH"] = f"{self.disposable_src};{old_path}"
             discoverer = WindowsDiscoverer()
-            envs = [e for e in discoverer.discover() if "disposable_win_src" in str(e.executable).lower()]
-            self.assertGreater(len(envs), 0, "Disposable Python runtime must be discovered via WindowsDiscoverer.")
+            envs = [
+                e
+                for e in discoverer.discover()
+                if "disposable_win_src" in str(e.executable).lower()
+            ]
+            self.assertGreater(
+                len(envs), 0, "Disposable Python runtime must be discovered via WindowsDiscoverer."
+            )
             target_env = envs[0]
 
             # 3. Seed sovereign venv
@@ -76,14 +85,16 @@ class TestWindowsIntegrationAndSovereignty(unittest.TestCase):
                 target_env_id=target_env.id,
                 version=target_env.version,
                 source_type=target_env.source_type,
-                is_default=True
+                is_default=True,
             )
             write_seed_manifest(self.disposable_venv, manifest)
             generate_launchers(self.disposable_venv)
 
             # 4. COMPLETELY DELETE SOURCE APPLICATION
             shutil.rmtree(self.disposable_src)
-            self.assertFalse(self.disposable_src.exists(), "Disposable Python source MUST be deleted.")
+            self.assertFalse(
+                self.disposable_src.exists(), "Disposable Python source MUST be deleted."
+            )
 
             # 5. VERIFY SOVEREIGN SURVIVAL
             venv_py = self.disposable_venv / "Scripts" / "python.exe"
@@ -92,13 +103,18 @@ class TestWindowsIntegrationAndSovereignty(unittest.TestCase):
             cmd = [
                 str(venv_py),
                 "-c",
-                "import sys, math, json, os; print('SURVIVAL_WIN_EXE:', sys.executable); print('MATH_PI:', math.pi)"
+                "import sys, math, json, os; print('SURVIVAL_WIN_EXE:', sys.executable); print('MATH_PI:', math.pi)",
             ]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            self.assertEqual(res.returncode, 0, f"Sovereign venv execution failed after Python host deletion: {res.stderr}\nStdout: {res.stdout}")
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"Sovereign venv execution failed after Python host deletion: {res.stderr}\nStdout: {res.stdout}",
+            )
             self.assertIn("MATH_PI: 3.14", res.stdout)
         finally:
             os.environ["PATH"] = old_path
+
 
 if __name__ == "__main__":
     unittest.main()

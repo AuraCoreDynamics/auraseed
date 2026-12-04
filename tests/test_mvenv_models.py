@@ -17,7 +17,7 @@ class TestMvenvModels(unittest.TestCase):
             size_bytes=1048576,
             is_sovereign=True,
             bundle_hash="abc123hash",
-            metadata={"tag": "worker"}
+            metadata={"tag": "worker"},
         )
 
         d = rec.to_dict()
@@ -44,7 +44,7 @@ class TestMvenvModels(unittest.TestCase):
             "updatedAt": "2026-10-26T01:00:00Z",
             "packages": ["fastmcp"],
             "sizeBytes": 2048,
-            "isSovereign": True
+            "isSovereign": True,
         }
 
         rec = MvenvRecord.from_dict(auragrid_data)
@@ -63,7 +63,7 @@ class TestMvenvModels(unittest.TestCase):
             python_version="3.12.0",
             platform="linux",
             arch="x86_64",
-            packages=["requests"]
+            packages=["requests"],
         )
 
         d = meta.to_dict()

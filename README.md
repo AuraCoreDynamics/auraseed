@@ -2,7 +2,7 @@
 
 **Zero-privilege Python runtime discovery, capability probing, and sovereign environment (`mvenv`) seeding engine.**
 
-AuraSeed (`v1.1.1`) is a zero-dependency (`dependencies = []`), cross-platform Python library and CLI tool focused strictly on:
+AuraSeed (`v1.2.0`) is a zero-dependency (`dependencies = []`), cross-platform Python library and CLI tool focused strictly on:
 - Auto-discovering existing Python runtimes across Windows Registry (PEP 514), Linux/macOS system locations, modern toolchain managers (`uv`, `pixi`, `pyenv`/`pyenv-win`, `hatch`, `pdm`, `scoop`, `winget`, Visual Studio Shared), and embedded application runtimes (`ArcGIS Pro`, `QGIS`, `OSGeo4W`, `Blender`, `FreeCAD`).
 - Isolated capability probing (`python -I -c ...`) and atomic mtime/size-keyed discovery caching with multi-criteria scoring.
 - Creating and managing sovereign, relocatable virtual environments (`mvenv`s) without administrative privileges.
@@ -155,7 +155,7 @@ To guarantee CI/CD parity, all changes must pass the exact same checks locally b
    ```
 
 ### CI/CD Architecture & GitHub Workflows
-- **`.github/workflows/ci.yml`**: Runs on all pushes and pull requests to `main`. Tests matrix across Python `3.10`, `3.11`, `3.12`, and `3.13` on Ubuntu runners, validates linting via `ruff`, and verifies package build integrity via `twine`.
+- **`.github/workflows/ci.yml`**: Runs on all pushes and pull requests to `main`. Tests matrix across Python `3.10`, `3.11`, `3.12`, `3.13`, and `3.14` on Ubuntu and Windows runners, validates linting and formatting via `ruff`, scans dependencies via Trivy and `pip-audit`, and verifies package build integrity via `twine`.
 - **`.github/workflows/publish.yml`**: Triggers on GitHub Release publication and manual `workflow_dispatch`. Uses PyPA Trusted Publishing (OIDC) with `skip-existing: true` and a dedicated build validation step before uploading to PyPI.
 
 ## Documentation

@@ -1,5 +1,4 @@
 import os
-import sys
 import platform
 import subprocess
 from pathlib import Path
@@ -8,12 +7,14 @@ from auraseed.models import DiscoveredEnvironment
 from auraseed.discovery.base import BaseDiscoverer
 from auraseed.discovery.prober import iter_env_search_paths, sanitize_candidate_path
 
+
 class ArcProDiscoverer(BaseDiscoverer):
     """
     Adapter for ArcGIS Pro Conda/Python environments.
     Probes %LOCALAPPDATA%\\ESRI\\conda\\envs\\*, %PROGRAMFILES%\\ArcGIS\\Pro\\bin\\Python\\envs\\*,
     registry keys, environment variables, and custom search paths.
     """
+
     def __init__(self, search_paths: Optional[List[Path]] = None):
         self.search_paths = [Path(p) for p in (search_paths or [])]
 
@@ -42,7 +43,9 @@ class ArcProDiscoverer(BaseDiscoverer):
             if (p / "python.exe").exists():
                 candidates.append(p)
             elif (p / "bin" / "Python" / "envs").exists():
-                candidates.extend([c for c in (p / "bin" / "Python" / "envs").iterdir() if c.is_dir()])
+                candidates.extend(
+                    [c for c in (p / "bin" / "Python" / "envs").iterdir() if c.is_dir()]
+                )
             elif (p / "conda" / "envs").exists():
                 candidates.extend([c for c in (p / "conda" / "envs").iterdir() if c.is_dir()])
             else:
@@ -65,9 +68,17 @@ class ArcProDiscoverer(BaseDiscoverer):
                     candidates.extend([c for c in envs_sub.iterdir() if c.is_dir()])
 
         # 2. Well-known standard paths
-        program_files = sanitize_candidate_path(os.environ.get("ProgramFiles", r"C:\Program Files")) or Path(r"C:\Program Files")
-        local_app_path = sanitize_candidate_path(os.environ.get("LOCALAPPDATA", "")) if os.environ.get("LOCALAPPDATA") else None
-        program_data = sanitize_candidate_path(os.environ.get("ProgramData", r"C:\ProgramData")) or Path(r"C:\ProgramData")
+        program_files = sanitize_candidate_path(
+            os.environ.get("ProgramFiles", r"C:\Program Files")
+        ) or Path(r"C:\Program Files")
+        local_app_path = (
+            sanitize_candidate_path(os.environ.get("LOCALAPPDATA", ""))
+            if os.environ.get("LOCALAPPDATA")
+            else None
+        )
+        program_data = sanitize_candidate_path(
+            os.environ.get("ProgramData", r"C:\ProgramData")
+        ) or Path(r"C:\ProgramData")
 
         standard_env_dirs = [
             program_files / "ArcGIS" / "Pro" / "bin" / "Python" / "envs",
@@ -101,7 +112,9 @@ class ArcProDiscoverer(BaseDiscoverer):
                             sub_pro_envs = child / "bin" / "Python" / "envs"
                             if sub_pro_envs.exists():
                                 candidates.extend([c for c in sub_pro_envs.iterdir() if c.is_dir()])
-                        elif (child / "python.exe").exists() and (child / "Lib" / "site-packages").exists():
+                        elif (child / "python.exe").exists() and (
+                            child / "Lib" / "site-packages"
+                        ).exists():
                             # Check if it has arcgis / arcpy or conda-meta
                             sp = child / "Lib" / "site-packages"
                             if (sp / "arcgis").exists() or (sp / "arcpy").exists():
@@ -112,6 +125,7 @@ class ArcProDiscoverer(BaseDiscoverer):
         # 3. Windows Registry
         try:
             import winreg
+
             reg_keys = [
                 (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\ESRI\ArcGISPro"),
                 (winreg.HKEY_CURRENT_USER, r"SOFTWARE\ESRI\ArcGISPro"),
@@ -167,7 +181,9 @@ class ArcProDiscoverer(BaseDiscoverer):
         lower_path = str(env_dir).lower()
         if "arcgis" in lower_path or "esri" in lower_path or "arcpro" in lower_path:
             is_arcpro = True
-        elif site_packages.exists() and ((site_packages / "arcgis").exists() or (site_packages / "arcpy").exists()):
+        elif site_packages.exists() and (
+            (site_packages / "arcgis").exists() or (site_packages / "arcpy").exists()
+        ):
             is_arcpro = True
 
         if not is_arcpro:
@@ -177,28 +193,42 @@ class ArcProDiscoverer(BaseDiscoverer):
         version = "3.11.0"
         try:
             res = subprocess.run(
-                [str(python_exe), "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')"],
+                [
+                    str(python_exe),
+                    "-c",
+                    "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')",
+                ],
                 capture_output=True,
                 text=True,
-                timeout=5
+                timeout=5,
             )
             if res.returncode == 0 and res.stdout.strip():
                 version = res.stdout.strip()
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
 
         # Find native binary / library directories
         bin_dirs: List[Path] = []
-        for b in (env_dir / "Library" / "bin", env_dir / "bin", env_dir / "DLLs", env_dir / "Scripts"):
+        for b in (
+            env_dir / "Library" / "bin",
+            env_dir / "bin",
+            env_dir / "DLLs",
+            env_dir / "Scripts",
+        ):
             if b.exists():
                 bin_dirs.append(b)
 
-        # Pro parent bin if available
-        pro_parent = env_dir.parent.parent.parent  # e.g., ArcGIS/Pro
-        if (pro_parent / "bin").exists():
-            bin_dirs.append(pro_parent / "bin")
+        # Pro parent bin if available (only for <Pro>/bin/Python/envs/<env>)
+        if env_dir.parent.name.lower() == "envs" and env_dir.parent.parent.name.lower() == "python":
+            pro_parent = env_dir.parent.parent.parent  # e.g., ArcGIS/Pro/bin
+            if (pro_parent / "bin").exists():
+                bin_dirs.append(pro_parent / "bin")
+            elif pro_parent.name.lower() == "bin" and pro_parent.exists():
+                bin_dirs.append(pro_parent)
 
-        parent_bin = (env_dir / "Library" / "bin") if (env_dir / "Library" / "bin").exists() else env_dir
+        parent_bin = (
+            (env_dir / "Library" / "bin") if (env_dir / "Library" / "bin").exists() else env_dir
+        )
 
         is_conda = (env_dir / "conda-meta").exists()
 
@@ -219,7 +249,7 @@ class ArcProDiscoverer(BaseDiscoverer):
             version=version,
             source_type=self.source_type,
             site_packages=sp_list,
-            metadata=metadata
+            metadata=metadata,
         )
 
     def _discover_posix(self, seen_roots: Set[str]) -> Iterator[DiscoveredEnvironment]:
@@ -228,7 +258,9 @@ class ArcProDiscoverer(BaseDiscoverer):
                 continue
             env_dirs: List[Path] = []
             if (p / "bin" / "Python" / "envs").exists():
-                env_dirs.extend([c for c in (p / "bin" / "Python" / "envs").iterdir() if c.is_dir()])
+                env_dirs.extend(
+                    [c for c in (p / "bin" / "Python" / "envs").iterdir() if c.is_dir()]
+                )
             elif (p / "conda" / "envs").exists():
                 env_dirs.extend([c for c in (p / "conda" / "envs").iterdir() if c.is_dir()])
             elif (p / "python.exe").exists() or (p / "bin" / "python").exists():
@@ -260,13 +292,17 @@ class ArcProDiscoverer(BaseDiscoverer):
                     py_exe = child / "bin" / "python"
                     if py_exe.exists() and str(py_exe) not in seen_roots:
                         seen_roots.add(str(py_exe))
-                        sp = child / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+                        sp_candidates = (
+                            list((child / "lib").glob("python3.*/site-packages"))
+                            if (child / "lib").exists()
+                            else []
+                        )
                         yield DiscoveredEnvironment(
                             id=str(py_exe),
                             name=f"ArcGIS Environment ({child.name})",
                             executable=py_exe,
                             version="3.x",
                             source_type=self.source_type,
-                            site_packages=[sp] if sp.exists() else [],
-                            metadata={"is_conda": True, "target_modules": ["arcgis"]}
+                            site_packages=sp_candidates,
+                            metadata={"is_conda": True, "target_modules": ["arcgis"]},
                         )

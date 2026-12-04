@@ -3,11 +3,7 @@ import tempfile
 import shutil
 from pathlib import Path
 
-from auraseed.provision.config_manager import (
-    generate_pip_ini,
-    generate_condarc,
-    backup_file
-)
+from auraseed.provision.config_manager import generate_pip_ini, generate_condarc, backup_file
 
 
 class TestConfigManager(unittest.TestCase):
@@ -20,7 +16,7 @@ class TestConfigManager(unittest.TestCase):
             "index_url": "https://artifactory.local/api/pypi/simple",
             "extra_index_urls": ["https://pypi.org/simple"],
             "trusted_hosts": ["artifactory.local"],
-            "proxy": "http://proxy.local:8080"
+            "proxy": "http://proxy.local:8080",
         }
         res = generate_pip_ini(cfg)
         self.assertIn("[global]", res)
@@ -35,9 +31,9 @@ class TestConfigManager(unittest.TestCase):
             "default_channels": ["https://conda.anaconda.org/conda-forge"],
             "proxy_servers": {
                 "http": "http://proxy.local:8080",
-                "https": "http://proxy.local:8080"
+                "https": "http://proxy.local:8080",
             },
-            "ssl_verify": False
+            "ssl_verify": False,
         }
         res = generate_condarc(cfg)
         self.assertIn("channels:", res)
@@ -58,4 +54,3 @@ class TestConfigManager(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -1,31 +1,36 @@
 import abc
+import re
 from typing import List, Optional, Tuple
 from auraseed.models import DiscoveredEnvironment
+
+_SEMVER_RE = re.compile(r"^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 
 
 class VersionSelectionStrategy(abc.ABC):
     """
     Abstract interface for version selection rules.
     """
+
     @abc.abstractmethod
     def select(self, environments: List[DiscoveredEnvironment]) -> Optional[DiscoveredEnvironment]:
         pass
 
 
 def parse_semver(version: str) -> tuple:
-    parts = []
-    for p in version.split("."):
-        try:
-            parts.append(int(p))
-        except ValueError:
-            break
-    return tuple(parts)
+    m = _SEMVER_RE.match(str(version or ""))
+    if not m:
+        return ()
+    major = int(m.group(1))
+    minor = int(m.group(2) or 0)
+    patch = int(m.group(3) or 0)
+    return (major, minor, patch)
 
 
 class LatestVersionStrategy(VersionSelectionStrategy):
     """
     Automatically selects the highest semantic version available.
     """
+
     def select(self, environments: List[DiscoveredEnvironment]) -> Optional[DiscoveredEnvironment]:
         if not environments:
             return None
@@ -36,34 +41,61 @@ class VersionSpecStrategy(VersionSelectionStrategy):
     """
     Accepts a standard version specifier (e.g., ==3.11.*, >=3.10,<3.12).
     """
+
     def __init__(self, specifier: str):
         self.specifier = specifier
 
     def _matches(self, env_version: str) -> bool:
-        specs = [s.strip() for s in self.specifier.split(",")]
+        specs = [s.strip() for s in self.specifier.split(",") if s.strip()]
+        if not specs:
+            return False
         env_tuple = parse_semver(env_version)
+        if not env_tuple:
+            return False
         for spec in specs:
             if spec.startswith("=="):
-                target = spec[2:]
+                target = spec[2:].strip()
                 if target.endswith(".*"):
-                    target_tuple = parse_semver(target[:-2])
-                    if env_tuple[:len(target_tuple)] != target_tuple:
+                    prefix = [int(p) for p in target[:-2].split(".") if p.isdigit()]
+                    if not prefix or env_tuple[: len(prefix)] != tuple(prefix):
                         return False
                 else:
                     if env_tuple != parse_semver(target):
                         return False
+            elif spec.startswith("!="):
+                target = spec[2:].strip()
+                if target.endswith(".*"):
+                    prefix = [int(p) for p in target[:-2].split(".") if p.isdigit()]
+                    if prefix and env_tuple[: len(prefix)] == tuple(prefix):
+                        return False
+                elif env_tuple == parse_semver(target):
+                    return False
+            elif spec.startswith("~="):
+                target_tuple = parse_semver(spec[2:].strip())
+                if (
+                    not target_tuple
+                    or env_tuple < target_tuple
+                    or env_tuple[:2] != target_tuple[:2]
+                ):
+                    return False
             elif spec.startswith(">="):
-                if not (env_tuple >= parse_semver(spec[2:])):
+                target_tuple = parse_semver(spec[2:].strip())
+                if not target_tuple or not (env_tuple >= target_tuple):
                     return False
             elif spec.startswith("<="):
-                if not (env_tuple <= parse_semver(spec[2:])):
+                target_tuple = parse_semver(spec[2:].strip())
+                if not target_tuple or not (env_tuple <= target_tuple):
                     return False
             elif spec.startswith(">"):
-                if not (env_tuple > parse_semver(spec[1:])):
+                target_tuple = parse_semver(spec[1:].strip())
+                if not target_tuple or not (env_tuple > target_tuple):
                     return False
             elif spec.startswith("<"):
-                if not (env_tuple < parse_semver(spec[1:])):
+                target_tuple = parse_semver(spec[1:].strip())
+                if not target_tuple or not (env_tuple < target_tuple):
                     return False
+            else:
+                return False
         return True
 
     def select(self, environments: List[DiscoveredEnvironment]) -> Optional[DiscoveredEnvironment]:
@@ -89,11 +121,13 @@ class CapabilityScoreStrategy(VersionSelectionStrategy):
         self.min_version = min_version
         self.require_ssl = require_ssl
         self.require_sqlite3 = require_sqlite3
-        self.prefer_packages = [p.strip().lower() for p in (prefer_packages or []) if p and p.strip()]
+        self.prefer_packages = [
+            p.strip().lower() for p in (prefer_packages or []) if p and p.strip()
+        ]
 
     def _is_eligible(self, env: DiscoveredEnvironment) -> bool:
         ver = parse_semver(env.version)
-        if len(ver) >= 2 and ver[:2] < self.min_version:
+        if self.min_version and (len(ver) < 2 or ver[:2] < self.min_version):
             return False
         caps = env.capabilities
         if caps is not None:
@@ -123,6 +157,7 @@ class PinnedTargetStrategy(VersionSelectionStrategy):
     """
     Requires an exact match on a previously generated manifest hash or unique ID.
     """
+
     def __init__(self, target_id: str):
         self.target_id = target_id
 
@@ -137,6 +172,7 @@ class InteractiveSelectionStrategy(VersionSelectionStrategy):
     """
     Prompts the user via stdout/stdin to select an environment from the discovered list.
     """
+
     def select(self, environments: List[DiscoveredEnvironment]) -> Optional[DiscoveredEnvironment]:
         if not environments:
             print("No Python environments discovered.")
@@ -153,14 +189,16 @@ class InteractiveSelectionStrategy(VersionSelectionStrategy):
         while True:
             try:
                 choice = input("Select an environment number (or 'q' to quit): ").strip()
-                if choice.lower() == 'q':
+                if choice.lower() == "q":
                     return None
 
                 idx = int(choice) - 1
                 if 0 <= idx < len(environments):
                     return environments[idx]
                 else:
-                    print(f"Invalid selection. Please choose a number between 1 and {len(environments)}.")
+                    print(
+                        f"Invalid selection. Please choose a number between 1 and {len(environments)}."
+                    )
             except ValueError:
                 print("Invalid input. Please enter a number.")
             except EOFError:
@@ -171,6 +209,7 @@ class VersionRulesEngine:
     """
     Configurable selection engine to resolve which discovered interpreter to utilize.
     """
+
     def __init__(self, strategy: VersionSelectionStrategy):
         self.strategy = strategy
 

@@ -4,6 +4,7 @@ Reads repository and proxy settings from bootstrap.json and configures user file
   - pip: %APPDATA%/pip/pip.ini (Windows) or ~/.config/pip/pip.conf (Linux/macOS)
   - conda: ~/.condarc
 """
+
 import os
 import sys
 import json
@@ -37,29 +38,29 @@ def get_conda_config_path() -> Path:
 
 def generate_pip_ini(pip_cfg: Dict[str, Any]) -> str:
     lines = ["[global]"]
-    index_url = pip_cfg.get("index_url", "").strip()
+    index_url = str(pip_cfg.get("index_url") or "").strip()
     if index_url:
         lines.append(f"index-url = {index_url}")
 
-    extra_urls = pip_cfg.get("extra_index_urls", [])
+    extra_urls = pip_cfg.get("extra_index_urls") or []
     if extra_urls:
         if isinstance(extra_urls, list):
             for u in extra_urls:
-                if u.strip():
-                    lines.append(f"extra-index-url = {u.strip()}")
+                if u and str(u).strip():
+                    lines.append(f"extra-index-url = {str(u).strip()}")
         elif isinstance(extra_urls, str) and extra_urls.strip():
             lines.append(f"extra-index-url = {extra_urls.strip()}")
 
-    trusted_hosts = pip_cfg.get("trusted_hosts", [])
+    trusted_hosts = pip_cfg.get("trusted_hosts") or []
     if trusted_hosts:
         if isinstance(trusted_hosts, list):
             for h in trusted_hosts:
-                if h.strip():
-                    lines.append(f"trusted-host = {h.strip()}")
+                if h and str(h).strip():
+                    lines.append(f"trusted-host = {str(h).strip()}")
         elif isinstance(trusted_hosts, str) and trusted_hosts.strip():
             lines.append(f"trusted-host = {trusted_hosts.strip()}")
 
-    proxy = pip_cfg.get("proxy", "").strip()
+    proxy = str(pip_cfg.get("proxy") or "").strip()
     if proxy:
         lines.append(f"proxy = {proxy}")
 
@@ -69,25 +70,25 @@ def generate_pip_ini(pip_cfg: Dict[str, Any]) -> str:
 
 def generate_condarc(conda_cfg: Dict[str, Any]) -> str:
     lines = []
-    channels = conda_cfg.get("channels", [])
+    channels = conda_cfg.get("channels") or []
     if channels and isinstance(channels, list):
         lines.append("channels:")
         for ch in channels:
-            if ch.strip():
-                lines.append(f"  - {ch.strip()}")
+            if ch and str(ch).strip():
+                lines.append(f"  - {str(ch).strip()}")
 
-    default_channels = conda_cfg.get("default_channels", [])
+    default_channels = conda_cfg.get("default_channels") or []
     if default_channels and isinstance(default_channels, list):
         lines.append("default_channels:")
         for ch in default_channels:
-            if ch.strip():
-                lines.append(f"  - {ch.strip()}")
+            if ch and str(ch).strip():
+                lines.append(f"  - {str(ch).strip()}")
 
-    proxy_servers = conda_cfg.get("proxy_servers", {})
+    proxy_servers = conda_cfg.get("proxy_servers") or {}
     if isinstance(proxy_servers, dict):
         p_lines = []
         for proto in ("http", "https"):
-            val = proxy_servers.get(proto, "").strip()
+            val = str(proxy_servers.get(proto) or "").strip()
             if val:
                 p_lines.append(f"  {proto}: {val}")
         if p_lines:
@@ -113,9 +114,15 @@ def prompt_user_update(filepath: Path) -> bool:
     if not sys.stdin.isatty():
         # Non-interactive fallback
         return True
-    
+
     try:
-        reply = input(f"[AuraSeed] Configuration file '{filepath}' already exists. Overwrite/update? [Y/n]: ").strip().lower()
+        reply = (
+            input(
+                f"[AuraSeed] Configuration file '{filepath}' already exists. Overwrite/update? [Y/n]: "
+            )
+            .strip()
+            .lower()
+        )
         if reply in ("", "y", "yes"):
             return True
         return False
@@ -124,13 +131,15 @@ def prompt_user_update(filepath: Path) -> bool:
 
 
 def backup_file(filepath: Path) -> Path:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_path = filepath.with_name(f"{filepath.name}.bak_{timestamp}")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    backup_path = filepath.with_name(f"{filepath.name}.bak_{timestamp}_{os.getpid()}")
     shutil.copy2(filepath, backup_path)
     return backup_path
 
 
-def apply_user_configs(config_file: Optional[Path] = None, auto_yes: bool = False, quiet: bool = False) -> Dict[str, Any]:
+def apply_user_configs(
+    config_file: Optional[Path] = None, auto_yes: bool = False, quiet: bool = False
+) -> Dict[str, Any]:
     def _log(msg: str) -> None:
         if not quiet:
             print(msg)
@@ -152,19 +161,30 @@ def apply_user_configs(config_file: Optional[Path] = None, auto_yes: bool = Fals
     if not config_file.exists():
         return {"status": "skipped", "reason": f"Config not found at {config_file}"}
 
-    with open(config_file, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(config_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"status": "error", "reason": f"Failed to load config at {config_file}: {exc}"}
+
+    if not isinstance(data, dict):
+        return {
+            "status": "error",
+            "reason": f"Bootstrap config at {config_file} must be a JSON object.",
+        }
 
     results = {}
 
     # 1. Pip configuration
-    pip_cfg = data.get("pip", {})
-    has_pip_settings = any([
-        pip_cfg.get("index_url"),
-        pip_cfg.get("extra_index_urls"),
-        pip_cfg.get("trusted_hosts"),
-        pip_cfg.get("proxy")
-    ])
+    pip_cfg = data.get("pip") or {}
+    has_pip_settings = any(
+        [
+            pip_cfg.get("index_url"),
+            pip_cfg.get("extra_index_urls"),
+            pip_cfg.get("trusted_hosts"),
+            pip_cfg.get("proxy"),
+        ]
+    )
 
     if has_pip_settings:
         pip_file = get_pip_config_path()
@@ -189,14 +209,20 @@ def apply_user_configs(config_file: Optional[Path] = None, auto_yes: bool = Fals
             _log(f"[AuraSeed] Created user pip config at {pip_file}")
 
     # 2. Conda configuration (.condarc)
-    conda_cfg = data.get("conda", {})
-    has_conda_settings = any([
-        conda_cfg.get("channels"),
-        conda_cfg.get("default_channels"),
-        conda_cfg.get("proxy_servers", {}).get("http") if isinstance(conda_cfg.get("proxy_servers"), dict) else False,
-        conda_cfg.get("proxy_servers", {}).get("https") if isinstance(conda_cfg.get("proxy_servers"), dict) else False,
-        "ssl_verify" in conda_cfg and conda_cfg.get("ssl_verify") is not True
-    ])
+    conda_cfg = data.get("conda") or {}
+    has_conda_settings = any(
+        [
+            conda_cfg.get("channels"),
+            conda_cfg.get("default_channels"),
+            conda_cfg.get("proxy_servers", {}).get("http")
+            if isinstance(conda_cfg.get("proxy_servers"), dict)
+            else False,
+            conda_cfg.get("proxy_servers", {}).get("https")
+            if isinstance(conda_cfg.get("proxy_servers"), dict)
+            else False,
+            "ssl_verify" in conda_cfg and conda_cfg.get("ssl_verify") is not True,
+        ]
+    )
 
     if has_conda_settings:
         conda_file = get_conda_config_path()
@@ -209,7 +235,9 @@ def apply_user_configs(config_file: Optional[Path] = None, auto_yes: bool = Fals
                 with open(conda_file, "w", encoding="utf-8") as f:
                     f.write(content)
                 results["conda"] = {"updated": True, "path": str(conda_file), "backup": str(b_path)}
-                _log(f"[AuraSeed] Backed up existing conda config to {b_path} and updated {conda_file}")
+                _log(
+                    f"[AuraSeed] Backed up existing conda config to {b_path} and updated {conda_file}"
+                )
             else:
                 results["conda"] = {"updated": False, "path": str(conda_file), "skipped": True}
                 _log(f"[AuraSeed] Keeping existing conda config at {conda_file}")
@@ -225,4 +253,3 @@ def apply_user_configs(config_file: Optional[Path] = None, auto_yes: bool = Fals
 
 if __name__ == "__main__":
     apply_user_configs()
-

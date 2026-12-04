@@ -14,7 +14,7 @@ Use the AuraSeed CLI (`--json`) to discover host Python runtimes and existing `m
 
 ## 1. Invoking the AuraSeed CLI
 
-Run commands from the AuraSeed repository root (`C:\dev\auraseed` or your clone path) using either the OS bootstrapper or a known valid interpreter:
+Run commands from the AuraSeed repository root (`<path-to-auraseed>`) or anywhere via the installed `auraseed` command:
 
 - **Windows (PowerShell)**:
   `.\auraseed.ps1 <command> [args]` or `.\.bootstrapped_python\python.exe -m auraseed <command> [args]`

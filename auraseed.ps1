@@ -17,10 +17,13 @@ function Test-ValidPython($ExePath) {
     return $false
 }
 
-# 1. Try PATH
-$PythonInPath = Get-Command "python.exe" -ErrorAction SilentlyContinue
-if ($PythonInPath -and (Test-ValidPython $PythonInPath.Source)) {
-    $FoundPython = $PythonInPath.Source
+# 1. Try PATH (enumerate all matches so WindowsApps 0-byte stub doesn't shadow valid Pythons)
+$PythonsInPath = Get-Command "python.exe" -All -ErrorAction SilentlyContinue
+foreach ($CandPy in $PythonsInPath) {
+    if ($CandPy.Source -and (Test-ValidPython $CandPy.Source)) {
+        $FoundPython = $CandPy.Source
+        break
+    }
 }
 
 # 2. Try Registry PEP 514
@@ -125,6 +128,11 @@ if (-not $FoundPython -and (Test-Path $ConfigFile)) {
     
     if (Get-Command "curl.exe" -ErrorAction SilentlyContinue) {
         & curl.exe -fL -o $TempInstaller $Url
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "[AuraSeed Bootstrapper] curl.exe failed to download installer from $Url (exit code $LASTEXITCODE)."
+            Remove-Item $TempInstaller -Force -ErrorAction SilentlyContinue
+            exit 1
+        }
     } else {
         Invoke-WebRequest -Uri $Url -OutFile $TempInstaller -UseBasicParsing
     }
@@ -190,9 +198,23 @@ if (-not $FoundPython -and (Test-Path $ConfigFile)) {
         }
         if (Test-Path $ManifestPath) {
             try {
-                $Manifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
-            } catch {}
+                $RawManifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json -AsHashtable
+                if ($RawManifest) { $Manifest = $RawManifest }
+            } catch {
+                try {
+                    $ObjManifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
+                    $EnvMap = @{}
+                    if ($ObjManifest.environments) {
+                        $ObjManifest.environments.PSObject.Properties | ForEach-Object { $EnvMap[$_.Name] = $_.Value }
+                    }
+                    $Manifest = @{
+                        version = if ($ObjManifest.version) { $ObjManifest.version } else { "1.0" }
+                        environments = $EnvMap
+                    }
+                } catch {}
+            }
         }
+        if (-not $Manifest.environments) { $Manifest.environments = @{} }
         $Manifest.environments["base_bootstrapped"] = @{
             name = "base_bootstrapped"
             executable = $FoundPython

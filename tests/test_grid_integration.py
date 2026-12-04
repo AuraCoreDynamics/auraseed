@@ -46,12 +46,14 @@ class TestGridIntegration(unittest.TestCase):
         try:
             peer_mgr = MvenvManager(Path(peer_dir))
             # Create an mvenv on the peer node
-            peer_mgr.create_venv(MvenvCreateRequest(
-                name="shared-data-science",
-                base_python=sys.executable,
-                sovereign=False,
-                force=True
-            ))
+            peer_mgr.create_venv(
+                MvenvCreateRequest(
+                    name="shared-data-science",
+                    base_python=sys.executable,
+                    sovereign=False,
+                    force=True,
+                )
+            )
 
             # Run peer server on dynamic port
             peer_server = create_api_server(host="127.0.0.1", port=0, manager=peer_mgr)

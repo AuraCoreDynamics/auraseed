@@ -2,6 +2,7 @@
 Client SDK for AuraSeed Runtime Discovery and Managed Virtual Environment (mvenv) Management.
 Zero external runtime dependencies (Python standard library only).
 """
+
 import json
 import os
 import urllib.error
@@ -81,7 +82,9 @@ class AuraSeedClient:
                 pass
             raise RuntimeError(msg) from e
         except urllib.error.URLError as e:
-            raise ConnectionError(f"Failed to connect to AuraSeed server at {self.base_url}: {e.reason}") from e
+            raise ConnectionError(
+                f"Failed to connect to AuraSeed server at {self.base_url}: {e.reason}"
+            ) from e
 
     # System & Health
     def get_health(self) -> Dict[str, Any]:

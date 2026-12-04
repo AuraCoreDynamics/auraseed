@@ -7,6 +7,7 @@ class MvenvRecord:
     """
     Catalog record representing a managed virtual environment (mvenv).
     """
+
     name: str
     path: str
     python_path: str
@@ -35,11 +36,15 @@ class MvenvRecord:
             base_interpreter=data.get("base_interpreter") or data.get("baseInterpreter", ""),
             created_at=data.get("created_at") or data.get("createdAt", ""),
             updated_at=data.get("updated_at") or data.get("updatedAt", ""),
-            packages=list(data.get("packages", [])),
-            size_bytes=int(data.get("size_bytes") or data.get("sizeBytes", 0)),
-            is_sovereign=bool(data.get("is_sovereign") if "is_sovereign" in data else data.get("isSovereign", True)),
+            packages=list(data.get("packages") or []),
+            size_bytes=int(data.get("size_bytes") or data.get("sizeBytes") or 0),
+            is_sovereign=bool(
+                data.get("is_sovereign")
+                if "is_sovereign" in data
+                else data.get("isSovereign", True)
+            ),
             bundle_hash=data.get("bundle_hash") or data.get("bundleHash"),
-            metadata=dict(data.get("metadata", {}))
+            metadata=dict(data.get("metadata") or {}),
         )
 
 
@@ -48,6 +53,7 @@ class MvenvCreateRequest:
     """
     Options for creating a new managed virtual environment.
     """
+
     name: str
     base_python: Optional[str] = None
     packages: Optional[List[str]] = None
@@ -65,6 +71,7 @@ class MvenvBundleMetadata:
     """
     Header metadata bundled inside an exported mvenv .tar.gz archive.
     """
+
     name: str
     bundle_id: str
     bundle_hash: str
@@ -89,9 +96,13 @@ class MvenvBundleMetadata:
             python_version=data.get("python_version") or data.get("pythonVersion", ""),
             platform=data.get("platform", ""),
             arch=data.get("arch", ""),
-            packages=list(data.get("packages", [])),
-            is_sovereign=bool(data.get("is_sovereign") if "is_sovereign" in data else data.get("isSovereign", True)),
-            metadata=dict(data.get("metadata", {}))
+            packages=list(data.get("packages") or []),
+            is_sovereign=bool(
+                data.get("is_sovereign")
+                if "is_sovereign" in data
+                else data.get("isSovereign", True)
+            ),
+            metadata=dict(data.get("metadata") or {}),
         )
 
 
@@ -100,6 +111,7 @@ class MvenvProvenance:
     """
     Deterministic cryptographic provenance and lightweight SBOM record for a managed virtual environment.
     """
+
     mvenv_name: str
     mvenv_path: str
     python_path: str
@@ -129,10 +141,15 @@ class MvenvProvenance:
             mvenv_path=str(data.get("mvenv_path") or data.get("mvenvPath") or data.get("path", "")),
             python_path=str(data.get("python_path") or data.get("pythonPath", "")),
             python_version=str(data.get("python_version") or data.get("pythonVersion", "")),
-            sovereign=bool(data.get("sovereign") if "sovereign" in data else data.get("is_sovereign", True)),
-            package_count=int(data.get("package_count") if "package_count" in data else len(pkgs)),
+            sovereign=bool(
+                data.get("sovereign") if "sovereign" in data else data.get("is_sovereign", True)
+            ),
+            package_count=int(
+                data["package_count"] if data.get("package_count") is not None else len(pkgs)
+            ),
             packages=pkgs,
-            provenance_digest=str(data.get("provenance_digest") or data.get("provenanceDigest", "")),
+            provenance_digest=str(
+                data.get("provenance_digest") or data.get("provenanceDigest", "")
+            ),
             generated_at=str(data.get("generated_at") or data.get("generatedAt", "")),
         )
-

@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Iterator, Set
@@ -10,12 +11,16 @@ from auraseed.discovery.prober import (
     sanitize_candidate_path,
 )
 
+_PY_DIR_VER_RE = re.compile(r"^python(\d)(\d{1,2})(?:\b|[-_])", re.IGNORECASE)
+
+
 class WindowsDiscoverer(BaseDiscoverer):
     """
     Probes HKCU and HKLM under Software\\Python\\PythonCore per PEP 514 specs.
     Scans System and User %PATH% entries.
     Probes default installation paths (C:\\Python*, %LOCALAPPDATA%\\Programs\\Python).
     """
+
     @property
     def source_type(self) -> str:
         return "windows_registry"
@@ -26,6 +31,7 @@ class WindowsDiscoverer(BaseDiscoverer):
         # 1. PEP 514 Registry Scans (64-bit and 32-bit views)
         try:
             import winreg
+
             hives = [winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE]
             flags_list = [0]
             if hasattr(winreg, "KEY_WOW64_64KEY"):
@@ -37,68 +43,106 @@ class WindowsDiscoverer(BaseDiscoverer):
                 for flags in flags_list:
                     access = winreg.KEY_READ | flags
                     try:
-                        key = winreg.OpenKey(hive, r"Software\Python\PythonCore", 0, access)
-                        num_subkeys = winreg.QueryInfoKey(key)[0]
-                        for i in range(num_subkeys):
-                            version_key_name = winreg.EnumKey(key, i)
-                            try:
-                                version_key = winreg.OpenKey(key, version_key_name, 0, access)
-                                install_path_key = winreg.OpenKey(version_key, "InstallPath", 0, access)
-                                install_path = winreg.QueryValue(install_path_key, None)
-                                if not install_path:
-                                    continue
-                                executable = Path(install_path) / "python.exe"
-                                if not executable.exists():
-                                    continue
-                                exe_str = str(executable.resolve()).lower()
-                                if exe_str not in seen_paths:
-                                    seen_paths.add(exe_str)
-                                    # Determine semantic version (PEP 514 subkeys can be tags like AuraSeedBootstrapped or 3.12-64)
-                                    resolved_version = version_key_name.split("-")[0].strip()
-                                    if not resolved_version or not resolved_version[0].isdigit():
-                                        for reg_val in ("Version", "SysVersion"):
-                                            try:
-                                                v, _ = winreg.QueryValueEx(version_key, reg_val)
-                                                if v and str(v)[0].isdigit():
-                                                    resolved_version = str(v).split("-")[0].strip()
-                                                    break
-                                            except OSError:
-                                                pass
-                                    if not resolved_version or not resolved_version[0].isdigit():
-                                        try:
-                                            ver_res = subprocess.run(
-                                                [str(executable), "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')"],
-                                                capture_output=True,
-                                                text=True,
-                                                timeout=3
-                                            )
-                                            if ver_res.returncode == 0 and ver_res.stdout.strip():
-                                                resolved_version = ver_res.stdout.strip()
-                                        except Exception:
-                                            pass
+                        with winreg.OpenKey(hive, r"Software\Python\PythonCore", 0, access) as key:
+                            num_subkeys = winreg.QueryInfoKey(key)[0]
+                            for i in range(num_subkeys):
+                                version_key_name = winreg.EnumKey(key, i)
+                                try:
+                                    with (
+                                        winreg.OpenKey(
+                                            key, version_key_name, 0, access
+                                        ) as version_key,
+                                        winreg.OpenKey(
+                                            version_key, "InstallPath", 0, access
+                                        ) as install_path_key,
+                                    ):
+                                        install_path = winreg.QueryValue(install_path_key, None)
+                                        if not install_path:
+                                            continue
+                                        executable = Path(install_path) / "python.exe"
+                                        if not executable.exists():
+                                            continue
+                                        exe_str = str(executable.resolve()).lower()
+                                        if exe_str not in seen_paths:
+                                            seen_paths.add(exe_str)
+                                            resolved_version = version_key_name.split("-")[
+                                                0
+                                            ].strip()
+                                            if (
+                                                not resolved_version
+                                                or not resolved_version[0].isdigit()
+                                            ):
+                                                for reg_val in ("Version", "SysVersion"):
+                                                    try:
+                                                        v, _ = winreg.QueryValueEx(
+                                                            version_key, reg_val
+                                                        )
+                                                        if v and str(v)[0].isdigit():
+                                                            resolved_version = (
+                                                                str(v).split("-")[0].strip()
+                                                            )
+                                                            break
+                                                    except OSError:
+                                                        pass
+                                            if (
+                                                not resolved_version
+                                                or not resolved_version[0].isdigit()
+                                            ):
+                                                try:
+                                                    ver_res = subprocess.run(
+                                                        [
+                                                            str(executable),
+                                                            "-c",
+                                                            "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')",
+                                                        ],
+                                                        capture_output=True,
+                                                        text=True,
+                                                        timeout=3,
+                                                    )
+                                                    if (
+                                                        ver_res.returncode == 0
+                                                        and ver_res.stdout.strip()
+                                                    ):
+                                                        resolved_version = ver_res.stdout.strip()
+                                                except (OSError, subprocess.SubprocessError):
+                                                    pass
 
-                                    site_packages = Path(install_path) / "Lib" / "site-packages"
-                                    bin_dirs = [Path(install_path)]
-                                    if (Path(install_path) / "DLLs").exists():
-                                        bin_dirs.append(Path(install_path) / "DLLs")
-                                    if (Path(install_path) / "Library" / "bin").exists():
-                                        bin_dirs.append(Path(install_path) / "Library" / "bin")
-                                    yield DiscoveredEnvironment(
-                                        id=str(executable.resolve()),
-                                        name=f"Python {resolved_version} ({version_key_name})" if resolved_version != version_key_name else f"Python {version_key_name} (Registry)",
-                                        executable=executable.resolve(),
-                                        version=resolved_version,
-                                        source_type=self.source_type,
-                                        site_packages=[site_packages] if site_packages.exists() else [],
-                                        metadata={
-                                            "registry_tag": version_key_name,
-                                            "hive": "HKCU" if hive == winreg.HKEY_CURRENT_USER else "HKLM",
-                                            "parent_bin_dir": str(Path(install_path).resolve()),
-                                            "bin_dirs": [str(b.resolve()) for b in bin_dirs]
-                                        }
-                                    )
-                            except OSError:
-                                continue
+                                            site_packages = (
+                                                Path(install_path) / "Lib" / "site-packages"
+                                            )
+                                            bin_dirs = [Path(install_path)]
+                                            if (Path(install_path) / "DLLs").exists():
+                                                bin_dirs.append(Path(install_path) / "DLLs")
+                                            if (Path(install_path) / "Library" / "bin").exists():
+                                                bin_dirs.append(
+                                                    Path(install_path) / "Library" / "bin"
+                                                )
+                                            yield DiscoveredEnvironment(
+                                                id=str(executable.resolve()),
+                                                name=f"Python {resolved_version} ({version_key_name})"
+                                                if resolved_version != version_key_name
+                                                else f"Python {version_key_name} (Registry)",
+                                                executable=executable.resolve(),
+                                                version=resolved_version,
+                                                source_type=self.source_type,
+                                                site_packages=[site_packages]
+                                                if site_packages.exists()
+                                                else [],
+                                                metadata={
+                                                    "registry_tag": version_key_name,
+                                                    "hive": "HKCU"
+                                                    if hive == winreg.HKEY_CURRENT_USER
+                                                    else "HKLM",
+                                                    "parent_bin_dir": str(
+                                                        Path(install_path).resolve()
+                                                    ),
+                                                    "bin_dirs": [
+                                                        str(b.resolve()) for b in bin_dirs
+                                                    ],
+                                                },
+                                            )
+                                except OSError:
+                                    continue
                     except OSError:
                         continue
         except ImportError:
@@ -142,23 +186,26 @@ class WindowsDiscoverer(BaseDiscoverer):
                     if exe_str not in seen_paths:
                         seen_paths.add(exe_str)
 
-                        # Determine version
+                        # Determine version (e.g. Python311-64 -> 3.11.0, Python314 -> 3.14.0)
                         version = "unknown"
-                        # Try parsing from directory name (e.g. Python314 -> 3.14.0)
-                        digits = "".join([c for c in exe.parent.name if c.isdigit()])
-                        if len(digits) >= 2:
-                            version = f"3.{digits[1:]}.0" if digits.startswith("3") else f"{digits[0]}.{digits[1:]}.0"
+                        ver_match = _PY_DIR_VER_RE.match(exe.parent.name)
+                        if ver_match:
+                            version = f"{ver_match.group(1)}.{ver_match.group(2)}.0"
                         else:
                             try:
                                 res = subprocess.run(
-                                    [str(exe), "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')"],
+                                    [
+                                        str(exe),
+                                        "-c",
+                                        "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')",
+                                    ],
                                     capture_output=True,
                                     text=True,
-                                    timeout=3
+                                    timeout=3,
                                 )
                                 if res.returncode == 0 and res.stdout.strip():
                                     version = res.stdout.strip()
-                            except Exception:
+                            except (OSError, subprocess.SubprocessError):
                                 pass
 
                         site_packages = exe.parent / "Lib" / "site-packages"
@@ -178,8 +225,8 @@ class WindowsDiscoverer(BaseDiscoverer):
                             metadata={
                                 "source": "env_or_path",
                                 "parent_bin_dir": str(exe.parent.resolve()),
-                                "bin_dirs": [str(b.resolve()) for b in bin_dirs]
-                            }
+                                "bin_dirs": [str(b.resolve()) for b in bin_dirs],
+                            },
                         )
             except (PermissionError, OSError):
                 continue

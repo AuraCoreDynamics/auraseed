@@ -1,6 +1,7 @@
 """
 Headless / UI test for AuraSeed Sovereign MVenv Manager GUI and composable MvenvManagerPanel.
 """
+
 import shutil
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 
 try:
     import tkinter as tk
+
     _probe = tk.Tk()
     _probe.withdraw()
     _probe.destroy()

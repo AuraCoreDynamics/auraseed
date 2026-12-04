@@ -4,22 +4,20 @@ setlocal enabledelayedexpansion
 set "FOUND_PYTHON="
 
 :: 1. Attempt to find valid python in PATH (skip 0-byte stubs like WindowsApps)
-for %%X in (python.exe) do (
-    if exist "%%~$PATH:X" (
-        for %%F in ("%%~$PATH:X") do (
-            if %%~zF gtr 0 (
-                "%%~$PATH:X" -c "import sys" >nul 2>&1
-                if !errorlevel! equ 0 (
-                    set "FOUND_PYTHON=%%~$PATH:X"
-                    goto :RunAuraSeed
-                )
+for /f "delims=" %%F in ('where python.exe 2^>nul') do (
+    if exist "%%F" (
+        if %%~zF gtr 0 (
+            "%%F" -c "import sys" >nul 2>&1
+            if !errorlevel! equ 0 (
+                set "FOUND_PYTHON=%%F"
+                goto :RunAuraSeed
             )
         )
     )
 )
 
 :: 2. Fallback standard locations
-set FALLBACK_PATHS="%LOCALAPPDATA%\Programs\Python\Python312\python.exe" "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" "%PROGRAMFILES%\Python312\python.exe" "%PROGRAMFILES%\Python311\python.exe" "%PROGRAMFILES%\Python310\python.exe"
+set FALLBACK_PATHS="%LOCALAPPDATA%\Programs\Python\Python314\python.exe" "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" "%PROGRAMFILES%\Python314\python.exe" "%PROGRAMFILES%\Python313\python.exe" "%PROGRAMFILES%\Python312\python.exe" "%PROGRAMFILES%\Python311\python.exe" "%PROGRAMFILES%\Python310\python.exe"
 
 for %%P in (%FALLBACK_PATHS%) do (
     if exist %%P (

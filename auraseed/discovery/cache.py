@@ -1,6 +1,7 @@
 """
 Thread- and process-safe atomic discovery cache keyed by binary mtime_ns and size.
 """
+
 import json
 import logging
 import os
@@ -127,7 +128,9 @@ class DiscoveryCache:
         with self._lock:
             store = self._read_unlocked()
             exe_prefix = f"{Path(env.executable).resolve()}|"
-            stale_keys = [k for k in list(store["entries"].keys()) if k.startswith(exe_prefix) and k != key]
+            stale_keys = [
+                k for k in list(store["entries"].keys()) if k.startswith(exe_prefix) and k != key
+            ]
             for stale_key in stale_keys:
                 del store["entries"][stale_key]
             store["entries"][key] = self._serialize_env(env)

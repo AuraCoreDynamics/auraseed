@@ -8,6 +8,7 @@ from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.artifacts import write_seed_manifest, generate_launchers
 from auraseed.models import SeedManifest
 
+
 class TestQgisIntegrationAndSovereignty(unittest.TestCase):
     def setUp(self):
         self.temp_root = Path("C:/temp")
@@ -47,7 +48,7 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
             target_env_id=qgis_env.id,
             version=qgis_env.version,
             source_type=qgis_env.source_type,
-            is_default=True
+            is_default=True,
         )
         write_seed_manifest(self.real_qgis_venv, manifest)
         generate_launchers(self.real_qgis_venv)
@@ -62,7 +63,7 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
         cmd = [
             str(venv_py),
             "-c",
-            "import sys; print('VENV_EXE:', sys.executable); from qgis.core import Qgis, QgsApplication; app = QgsApplication([], False); app.initQgis(); print('QGIS_CORE_INITIALIZED:', Qgis.QGIS_VERSION); app.exitQgis()"
+            "import sys; print('VENV_EXE:', sys.executable); from qgis.core import Qgis, QgsApplication; app = QgsApplication([], False); app.initQgis(); print('QGIS_CORE_INITIALIZED:', Qgis.QGIS_VERSION); app.exitQgis()",
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, f"Execution failed: {res.stderr}\nStdout: {res.stdout}")
@@ -77,7 +78,9 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
         host_envs = list(discoverer.discover())
         if not host_envs:
             self.skipTest("Requires a live QGIS installation on the host system.")
-        self.assertGreater(len(host_envs), 0, "Requires at least one QGIS environment to build mock.")
+        self.assertGreater(
+            len(host_envs), 0, "Requires at least one QGIS environment to build mock."
+        )
         host_qgis = host_envs[0]
         host_root = Path(host_qgis.metadata["qgis_root"])
 
@@ -99,9 +102,13 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
         for dll in host_qgis.executable.parent.glob("*.dll"):
             shutil.copy2(dll, disp_py / dll.name)
         if (host_qgis.executable.parent / "DLLs").exists():
-            shutil.copytree(host_qgis.executable.parent / "DLLs", disp_py / "DLLs", dirs_exist_ok=True)
+            shutil.copytree(
+                host_qgis.executable.parent / "DLLs", disp_py / "DLLs", dirs_exist_ok=True
+            )
         if (host_qgis.executable.parent / "Lib").exists():
-            shutil.copytree(host_qgis.executable.parent / "Lib", disp_py / "Lib", dirs_exist_ok=True)
+            shutil.copytree(
+                host_qgis.executable.parent / "Lib", disp_py / "Lib", dirs_exist_ok=True
+            )
         for zip_f in host_qgis.executable.parent.glob("python*.zip"):
             shutil.copy2(zip_f, disp_py / zip_f.name)
 
@@ -124,7 +131,9 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
         host_qt5_plugins = host_root / "apps" / "Qt5" / "plugins"
         disp_qt5_plugins = disp_apps / "Qt5" / "plugins"
         if (host_qt5_plugins / "platforms").exists():
-            shutil.copytree(host_qt5_plugins / "platforms", disp_qt5_plugins / "platforms", dirs_exist_ok=True)
+            shutil.copytree(
+                host_qt5_plugins / "platforms", disp_qt5_plugins / "platforms", dirs_exist_ok=True
+            )
 
         host_qgis_plugins = host_root / "apps" / "qgis-ltr" / "plugins"
         disp_qgis_plugins = disp_apps / "qgis-ltr" / "plugins"
@@ -146,7 +155,11 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
 
         # 2. Discover the disposable QGIS instance (via explicit search_paths)
         disp_discoverer = QgisDiscoverer(search_paths=[self.disposable_src])
-        discovered = [e for e in disp_discoverer.discover() if "disposable_qgis_src" in str(e.executable).lower()]
+        discovered = [
+            e
+            for e in disp_discoverer.discover()
+            if "disposable_qgis_src" in str(e.executable).lower()
+        ]
         self.assertEqual(len(discovered), 1, "Disposable QGIS source must be discovered.")
         target_disp_env = discovered[0]
 
@@ -161,14 +174,16 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
             target_env_id=target_disp_env.id,
             version=target_disp_env.version,
             source_type=target_disp_env.source_type,
-            is_default=True
+            is_default=True,
         )
         write_seed_manifest(self.disposable_venv, manifest)
         generate_launchers(self.disposable_venv)
 
         # 4. COMPLETELY DELETE THE SOURCE APPLICATION
         shutil.rmtree(self.disposable_src)
-        self.assertFalse(self.disposable_src.exists(), "Disposable QGIS source MUST be completely deleted.")
+        self.assertFalse(
+            self.disposable_src.exists(), "Disposable QGIS source MUST be completely deleted."
+        )
 
         # 5. VERIFY SOVEREIGN VENV SURVIVAL
         venv_py = self.disposable_venv / "Scripts" / "python.exe"
@@ -177,11 +192,16 @@ class TestQgisIntegrationAndSovereignty(unittest.TestCase):
         cmd = [
             str(venv_py),
             "-c",
-            "import sys; print('SURVIVAL_EXE:', sys.executable); from qgis.core import Qgis, QgsApplication; app = QgsApplication([], False); app.initQgis(); print('SURVIVED_QGIS_CORE_INITIALIZED:', Qgis.QGIS_VERSION); app.exitQgis()"
+            "import sys; print('SURVIVAL_EXE:', sys.executable); from qgis.core import Qgis, QgsApplication; app = QgsApplication([], False); app.initQgis(); print('SURVIVED_QGIS_CORE_INITIALIZED:', Qgis.QGIS_VERSION); app.exitQgis()",
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        self.assertEqual(res.returncode, 0, f"Sovereign venv failed after source deletion: {res.stderr}\nStdout: {res.stdout}")
+        self.assertEqual(
+            res.returncode,
+            0,
+            f"Sovereign venv failed after source deletion: {res.stderr}\nStdout: {res.stdout}",
+        )
         self.assertIn("SURVIVED_QGIS_CORE_INITIALIZED:", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

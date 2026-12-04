@@ -2,11 +2,12 @@ import abc
 from typing import Iterator
 from auraseed.models import DiscoveredEnvironment
 
+
 class BaseDiscoverer(abc.ABC):
     """
     Abstract strategy interface for Python runtime discovery.
     """
-    
+
     @property
     @abc.abstractmethod
     def source_type(self) -> str:

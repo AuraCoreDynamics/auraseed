@@ -3,7 +3,7 @@
   "info": {
     "title": "AuraSeed Server API",
     "description": "Independent specification for AuraSeed runtime discovery, capability probing, MCP bridge, and managed virtual environment (mvenv) servers.",
-    "version": "1.1.1"
+    "version": "1.2.0"
   },
   "servers": [
     {
@@ -12,6 +12,24 @@
     }
   ],
   "paths": {
+    "/": {
+      "get": {
+        "summary": "Service Health Probe (Root Alias)",
+        "description": "Alias for /health returning service status, runtime info, connected grid status, and mvenv count.",
+        "responses": {
+          "200": {
+            "description": "Service is healthy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Service Health Probe",
@@ -23,6 +41,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "OpenAPI Specification (JSON Alias)",
+        "description": "Alias for /api/v1/openapi.json returning the OpenAPI 3.0 specification in JSON format.",
+        "responses": {
+          "200": {
+            "description": "OpenAPI JSON specification.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.yaml": {
+      "get": {
+        "summary": "OpenAPI Specification (YAML Alias)",
+        "description": "Alias for /api/v1/openapi.yaml returning the OpenAPI 3.0 specification in YAML format.",
+        "responses": {
+          "200": {
+            "description": "OpenAPI YAML specification.",
+            "content": {
+              "text/yaml": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -87,6 +141,24 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "cache",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "use_cache",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
             }
           }
         ],
@@ -469,6 +541,37 @@
           }
         }
       }
+    },
+    "/api/v1/mcp": {
+      "post": {
+        "summary": "Streamable HTTP MCP Endpoint (V1 Alias)",
+        "description": "Versioned alias for /mcp.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification accepted with no response payload."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -486,7 +589,7 @@
           },
           "version": {
             "type": "string",
-            "example": "1.1.1"
+            "example": "1.2.0"
           },
           "is_grid_connected": {
             "type": "boolean"
@@ -631,6 +734,10 @@
           "success": { "type": "boolean" },
           "target": { "$ref": "#/components/schemas/MvenvRecord" },
           "merged_sources": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "deleted_sources": {
             "type": "array",
             "items": { "type": "string" }
           },

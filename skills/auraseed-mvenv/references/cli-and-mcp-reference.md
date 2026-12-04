@@ -46,10 +46,14 @@ Valid `--adapter` values: `all`, `windows_registry`, `linux_system`, `macos_syst
 | `auraseed mvenv export <name>` | `--out`, `--root`, `--json` | Export portable `.tar.gz` bundle. |
 | `auraseed mvenv import <bundle>` | `--name`, `--force`, `--root`, `--json` | Import a `.tar.gz` mvenv bundle. |
 | `auraseed mvenv delete <name>` | `--root`, `--json` | Remove an mvenv directory and catalog record. |
-| `auraseed p2p {pull,push} <url> <name>` | `--root` | Transfer `.tar.gz` mvenv bundles with a peer AuraSeed HTTP server. |
-| `auraseed install-self` | `--dest`, `--source`, `--wheelhouse`, `--base-python`, `--editable`, `--no-register`, `--add-to-path`, `--json` | Install AuraSeed standalone into an isolated user-space venv. |
+| `auraseed p2p {pull,push} <url> <name>` | `--root`, `--no-force`, `--json` | Transfer `.tar.gz` mvenv bundles with a peer AuraSeed HTTP server. |
+| `auraseed serve` | `--host`, `--port`, `--mcp`, `--mas`, `--root` | Start the AuraSeed REST + Streamable MCP HTTP server or Stdio MCP server. |
+| `auraseed gui` | `—` | Launch the standalone AuraSeed MVenv desktop UI (`hub`, `mvenv-gui`). |
+| `auraseed install-self` | `--dest`, `--source`, `--wheelhouse`, `--base-python`, `--editable`, `--no-register`, `--no-start-menu`, `--add-to-path`, `--json` | Install AuraSeed standalone into an isolated user-space venv. |
+| `auraseed register-launcher` | `--display-name`, `--args`, `--workdir`, `--description`, `--subfolder`, `--no-refresh`, `--json` | Register the OS Start Menu / desktop launcher for standalone AuraSeed. |
+| `auraseed refresh-os-cache` | `--json` | Refresh Windows/Linux/macOS desktop shell launcher caches. |
 | `auraseed cleanup app <name>` | `--keep-mvenv`, `--no-registry`, `--json` | Remove a legacy AuraSeed-deployed app and its OS registry/env keys. |
-| `auraseed cleanup self` | `--yes`, `--remove-package`, `--purge-bootstrapped-python`, `--no-registry`, `--json` | Full user-account cleanup of AuraSeed data, mvenvs, registry, and env vars. |
+| `auraseed cleanup self` | `--yes`, `--remove-package`, `--purge-bootstrapped-python`, `--no-registry`, `--json` | Full user-account cleanup of AuraSeed data, mvenvs, registry, and env vars (`uninstall`, `uninstall-self`). |
 
 ---
 
@@ -81,10 +85,10 @@ In `~/.gemini/config/mcp_config.json`:
 {
   "mcpServers": {
     "auraseed": {
-      "command": "C:/dev/auraseed/.bootstrapped_python/python.exe",
+      "command": "<path-to-auraseed>/.bootstrapped_python/python.exe",
       "args": ["-m", "auraseed", "serve", "--mcp"],
       "env": {
-        "PYTHONPATH": "C:/dev/auraseed"
+        "PYTHONPATH": "<path-to-auraseed>"
       }
     }
   }

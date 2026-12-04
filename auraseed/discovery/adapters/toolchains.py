@@ -1,6 +1,7 @@
 """
 Modern Python toolchain discovery adapter (uv, pixi, pyenv-win, hatch, pdm, scoop, winget, VS Shared).
 """
+
 import logging
 import os
 import re
@@ -70,21 +71,23 @@ class ToolchainDiscoverer(BaseDiscoverer):
                 clean = sanitize_candidate_path(base)
                 if clean is None or not clean.exists():
                     continue
-                pairs.extend([
-                    ("uv", clean / "uv" / "python"),
-                    ("uv", clean / "uv"),
-                    ("pixi", clean / ".pixi" / "envs"),
-                    ("pixi", clean / "pixi" / "envs"),
-                    ("pyenv", clean / ".pyenv" / "pyenv-win" / "versions"),
-                    ("pyenv", clean / "pyenv-win" / "versions"),
-                    ("pyenv", clean / ".pyenv" / "versions"),
-                    ("hatch", clean / "hatch" / "env" / "virtual"),
-                    ("pdm", clean / "pdm" / "venvs"),
-                    ("scoop", clean / "scoop" / "apps"),
-                    ("winget", clean / "Microsoft" / "WinGet" / "Packages"),
-                    ("vs_shared", clean / "Microsoft Visual Studio" / "Shared"),
-                    ("custom_root", clean),
-                ])
+                pairs.extend(
+                    [
+                        ("uv", clean / "uv" / "python"),
+                        ("uv", clean / "uv"),
+                        ("pixi", clean / ".pixi" / "envs"),
+                        ("pixi", clean / "pixi" / "envs"),
+                        ("pyenv", clean / ".pyenv" / "pyenv-win" / "versions"),
+                        ("pyenv", clean / "pyenv-win" / "versions"),
+                        ("pyenv", clean / ".pyenv" / "versions"),
+                        ("hatch", clean / "hatch" / "env" / "virtual"),
+                        ("pdm", clean / "pdm" / "venvs"),
+                        ("scoop", clean / "scoop" / "apps"),
+                        ("winget", clean / "Microsoft" / "WinGet" / "Packages"),
+                        ("vs_shared", clean / "Microsoft Visual Studio" / "Shared"),
+                        ("custom_root", clean),
+                    ]
+                )
             return pairs
 
         home = Path.home()
@@ -105,13 +108,15 @@ class ToolchainDiscoverer(BaseDiscoverer):
         if appdata:
             candidates.append(("uv", Path(appdata) / "uv" / "python"))
         if localappdata:
-            candidates.extend([
-                ("uv", Path(localappdata) / "uv" / "python"),
-                ("hatch", Path(localappdata) / "hatch" / "env" / "virtual"),
-                ("pdm", Path(localappdata) / "pdm" / "venvs"),
-                ("winget", Path(localappdata) / "Microsoft" / "WinGet" / "Packages"),
-                ("winget", Path(localappdata) / "Microsoft" / "WinGet" / "Links"),
-            ])
+            candidates.extend(
+                [
+                    ("uv", Path(localappdata) / "uv" / "python"),
+                    ("hatch", Path(localappdata) / "hatch" / "env" / "virtual"),
+                    ("pdm", Path(localappdata) / "pdm" / "venvs"),
+                    ("winget", Path(localappdata) / "Microsoft" / "WinGet" / "Packages"),
+                    ("winget", Path(localappdata) / "Microsoft" / "WinGet" / "Links"),
+                ]
+            )
         for vs_base in (Path(pf86), Path(pf)):
             vs_shared = vs_base / "Microsoft Visual Studio" / "Shared"
             if vs_shared.exists():

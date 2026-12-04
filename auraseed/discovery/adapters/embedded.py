@@ -1,6 +1,7 @@
 """
 Thick-client embedded Python discovery adapter (OSGeo4W, Blender, FreeCAD).
 """
+
 import logging
 import os
 import re
@@ -12,6 +13,7 @@ from auraseed.discovery.prober import sanitize_candidate_path
 from auraseed.models import DiscoveredEnvironment
 
 _LOG = logging.getLogger(__name__)
+_PY_VERSION_RE = re.compile(r"python(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)
 _VERSION_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 
 
@@ -31,11 +33,18 @@ def _is_python_binary(path: Path) -> bool:
 
 
 def _version_hint_from_path(p: Path) -> str:
-    m = _VERSION_RE.search(str(p))
-    if not m:
-        return "unknown"
-    v = m.group(1)
-    return f"{v}.0" if v.count(".") == 1 else v
+    py_match = _PY_VERSION_RE.search(str(p))
+    if py_match:
+        v = py_match.group(1)
+        return f"{v}.0" if v.count(".") == 1 else v
+    # Check executable/parent name before falling back to broader path (avoids matching app versions like Blender 4.2)
+    for segment in (p.name, p.parent.name, p.parent.parent.name):
+        if "python" in segment.lower() or segment.startswith("3."):
+            m = _VERSION_RE.search(segment)
+            if m:
+                v = m.group(1)
+                return f"{v}.0" if v.count(".") == 1 else v
+    return "unknown"
 
 
 class EmbeddedAppDiscoverer(BaseDiscoverer):
@@ -55,7 +64,11 @@ class EmbeddedAppDiscoverer(BaseDiscoverer):
         candidates: List[Tuple[str, Path, List[str]]] = []
 
         if self.search_roots is not None:
-            roots = [r for r in (sanitize_candidate_path(p) for p in self.search_roots) if r and r.exists()]
+            roots = [
+                r
+                for r in (sanitize_candidate_path(p) for p in self.search_roots)
+                if r and r.exists()
+            ]
             for root in roots:
                 # OSGeo4W patterns
                 for rel in (

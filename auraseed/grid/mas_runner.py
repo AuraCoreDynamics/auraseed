@@ -1,6 +1,7 @@
 import os
 import signal
 import sys
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +23,9 @@ def run_as_mas(
     bind_port = int(port if port is not None else os.environ.get("AURASEED_PORT", "7099"))
 
     grid_ctx = detect_grid()
-    node_id = grid_ctx.node_id if grid_ctx else os.environ.get("AURAGRID_NODE_ID", "standalone-node")
+    node_id = (
+        grid_ctx.node_id if grid_ctx else os.environ.get("AURAGRID_NODE_ID", "standalone-node")
+    )
     actual_root = (
         Path(mvenv_root)
         if mvenv_root
@@ -38,17 +41,21 @@ def run_as_mas(
     print(f"[AuraSeed MAS] Managing mvenv root: {manager.root_path}")
     sys.stdout.flush()
 
-    def handle_exit(signum, frame):
-        print(f"\n[AuraSeed MAS] Received shutdown signal ({signum}). Closing server...")
+    def _shutdown_async() -> None:
         server.shutdown()
         server.server_close()
-        sys.exit(0)
+
+    def handle_exit(signum, frame):
+        print(f"\n[AuraSeed MAS] Received shutdown signal ({signum}). Closing server...")
+        threading.Thread(target=_shutdown_async, daemon=True).start()
 
     signal.signal(signal.SIGINT, handle_exit)
     signal.signal(signal.SIGTERM, handle_exit)
 
     try:
         server.serve_forever()
-    except Exception as ex:
+    except OSError as ex:
         print(f"[AuraSeed MAS] Fatal service error: {ex}", file=sys.stderr)
         sys.exit(1)
+    finally:
+        server.server_close()

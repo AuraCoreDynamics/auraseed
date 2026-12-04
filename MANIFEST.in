@@ -1,0 +1,4 @@
+include README.md LICENSE app.manifest.json bootstrap.json pyproject.toml auraseed.bat auraseed.ps1 auraseed.sh
+recursive-include assets *.ico *.png
+recursive-include skills *.md
+recursive-include auraseed *.json *.yaml *.ico *.png

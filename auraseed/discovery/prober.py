@@ -1,6 +1,7 @@
 """
 Zero-dependency Python runtime capability prober and path sanitizer.
 """
+
 import json
 import os
 import subprocess
@@ -170,7 +171,9 @@ def compute_composite_score(
     req_pkgs = [p for p in (required_packages or []) if p]
     pre_lower = {p.lower() for p in report.preinstalled_packages}
     if req_pkgs:
-        pkg_component = (sum(1 for p in req_pkgs if p.lower() in pre_lower) / float(len(req_pkgs))) * 10.0
+        pkg_component = (
+            sum(1 for p in req_pkgs if p.lower() in pre_lower) / float(len(req_pkgs))
+        ) * 10.0
     else:
         borrowable_hits = sum(1 for p in BORROWABLE_HEAVY_PACKAGES if p in pre_lower)
         pkg_component = (borrowable_hits / float(len(BORROWABLE_HEAVY_PACKAGES))) * 10.0
@@ -199,7 +202,9 @@ class RuntimeCapabilityProber:
             env.capabilities = report
             return report
 
-        req_modules = list(dict.fromkeys([m.strip() for m in (required_modules or []) if m and m.strip()]))
+        req_modules = list(
+            dict.fromkeys([m.strip() for m in (required_modules or []) if m and m.strip()])
+        )
         check_packages = list(
             dict.fromkeys(
                 list(BORROWABLE_HEAVY_PACKAGES)

@@ -8,6 +8,7 @@ class RuntimeCapabilityReport:
     """
     Capability, ABI, and borrowable-package introspection report for a Python runtime.
     """
+
     has_ssl: bool = False
     has_sqlite3: bool = False
     has_ctypes: bool = False
@@ -43,6 +44,7 @@ class DiscoveredEnvironment:
     """
     Unified metadata instance representing a discovered Python interpreter installation.
     """
+
     id: str
     name: str
     executable: Path
@@ -58,6 +60,7 @@ class SelectedInterpreterContext:
     """
     Lineage context of the interpreter selected during seeding.
     """
+
     executable: str
     version: str
     adapter: str
@@ -69,6 +72,7 @@ class HostAlternativeContext:
     """
     Context representing a known host alternative.
     """
+
     executable: str
     version: str
 
@@ -78,6 +82,7 @@ class IsolationStatus:
     """
     Status of the environment isolation.
     """
+
     frozen: bool
     system_site_packages_severed: bool
 
@@ -87,6 +92,7 @@ class SeedManifest:
     """
     Manifest recording the selection lineage, default status, and host alternatives.
     """
+
     seed_version: str = "1.0.0"
     created_at: str = ""
     selected_interpreter: Optional[SelectedInterpreterContext] = None
@@ -104,6 +110,7 @@ class VersionAuditReport:
     """
     Report detailing drift in discovered Python environments for an adapter.
     """
+
     adapter_name: str
     new_versions: List[DiscoveredEnvironment]
     removed_version_ids: List[str]

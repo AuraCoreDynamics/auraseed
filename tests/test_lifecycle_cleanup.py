@@ -16,7 +16,9 @@ from auraseed.mvenv.manager import MvenvManager
 from auraseed.mvenv.models import MvenvCreateRequest
 
 
-def _seed_legacy_app_layout(home: Path, local_app_data: Path, desktop: Path, app_name: str = "bijou") -> None:
+def _seed_legacy_app_layout(
+    home: Path, local_app_data: Path, desktop: Path, app_name: str = "bijou"
+) -> None:
     app_dir = home / ".auraseed" / "apps" / app_name
     app_dir.mkdir(parents=True, exist_ok=True)
     (app_dir / "install_receipt.json").write_text('{"app_name": "bijou"}', encoding="utf-8")
@@ -65,12 +67,16 @@ def test_cleanup_legacy_app_preserves_other_apps(tmp_path: Path) -> None:
     assert not (local_app_data / "AuraSeed" / "apps" / "bijou").exists()
     assert not (desktop / "bijou.cmd").exists()
 
-    cat_after = json.loads((home / ".auraseed" / "apps" / ".catalog.json").read_text(encoding="utf-8"))
+    cat_after = json.loads(
+        (home / ".auraseed" / "apps" / ".catalog.json").read_text(encoding="utf-8")
+    )
     assert "bijou" not in cat_after
     assert "apps" not in cat_after
     assert "other-app" in cat_after
 
-    inst_after = json.loads((local_app_data / "AuraSeed" / "installed_apps.json").read_text(encoding="utf-8"))
+    inst_after = json.loads(
+        (local_app_data / "AuraSeed" / "installed_apps.json").read_text(encoding="utf-8")
+    )
     assert "bijou" not in inst_after
     assert "other-app" in inst_after
 
@@ -87,7 +93,9 @@ def test_cleanup_auraseed_user_full_sanitization(tmp_path: Path, monkeypatch) ->
     _seed_legacy_app_layout(home, local_app_data, desktop, app_name="bijou")
     (home / ".auraseed" / "venvs" / "py314").mkdir(parents=True, exist_ok=True)
     (xdg_cfg / "auraseed").mkdir(parents=True, exist_ok=True)
-    (xdg_cfg / "auraseed" / "environments.json").write_text('{"environments": {}}', encoding="utf-8")
+    (xdg_cfg / "auraseed" / "environments.json").write_text(
+        '{"environments": {}}', encoding="utf-8"
+    )
     (xdg_data / "auraseed").mkdir(parents=True, exist_ok=True)
     (posix_bin / "auraseed-bijou").write_text("#!/bin/sh\n", encoding="utf-8")
     (posix_bin / "auraseed").write_text("#!/bin/sh\n", encoding="utf-8")
@@ -96,7 +104,9 @@ def test_cleanup_auraseed_user_full_sanitization(tmp_path: Path, monkeypatch) ->
     import sys
 
     mvenv_mgr = MvenvManager(home / ".auraseed" / "mvenvs")
-    mvenv_mgr.create_venv(MvenvCreateRequest(name="bijou", base_python=sys.executable, sovereign=False))
+    mvenv_mgr.create_venv(
+        MvenvCreateRequest(name="bijou", base_python=sys.executable, sovereign=False)
+    )
     assert mvenv_mgr.get_venv("bijou") is not None
 
     monkeypatch.setenv("HOME", str(home))
@@ -110,10 +120,14 @@ def test_cleanup_auraseed_user_full_sanitization(tmp_path: Path, monkeypatch) ->
         uid = uuid.uuid4().hex[:10]
         win_test_root = rf"Software\AuraCore\AuraSeedTest_{uid}"
         win_test_env = rf"Software\AuraCore\AuraSeedTestEnv_{uid}"
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{win_test_root}\\Environments\\bijou\\InstallPath") as k:
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER, f"{win_test_root}\\Environments\\bijou\\InstallPath"
+        ) as k:
             winreg.SetValue(k, "", winreg.REG_SZ, str(home / ".auraseed" / "apps" / "bijou"))
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, win_test_env) as ek:
-            winreg.SetValueEx(ek, "AURASEED_HOME", 0, winreg.REG_SZ, str(local_app_data / "AuraSeed"))
+            winreg.SetValueEx(
+                ek, "AURASEED_HOME", 0, winreg.REG_SZ, str(local_app_data / "AuraSeed")
+            )
             winreg.SetValueEx(
                 ek,
                 "Path",
@@ -144,8 +158,14 @@ def test_cleanup_auraseed_user_full_sanitization(tmp_path: Path, monkeypatch) ->
             posix_bin_dir=posix_bin,
             clean_os_registry=(platform.system().lower() == "windows"),
             registry_root_key=win_test_root or r"Software\Python\PythonCore\AuraSeed",
-            auracore_key=(f"{win_test_root}\\App" if win_test_root else r"Software\AuraCore\AuraSeed"),
-            uninstall_key=(f"{win_test_root}\\Uninstall" if win_test_root else r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraSeed"),
+            auracore_key=(
+                f"{win_test_root}\\App" if win_test_root else r"Software\AuraCore\AuraSeed"
+            ),
+            uninstall_key=(
+                f"{win_test_root}\\Uninstall"
+                if win_test_root
+                else r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraSeed"
+            ),
             env_reg_subkey=win_test_env or "Environment",
         )
 
@@ -198,5 +218,3 @@ def test_register_start_menu_launcher_and_refresh_cache(tmp_path: Path) -> None:
     if platform.system().lower() == "windows":
         assert sc_path.parent == (sm_root / "AuraSeed").resolve()
         assert sc_path.suffix.lower() in (".lnk", ".cmd")
-
-

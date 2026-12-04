@@ -39,7 +39,7 @@ def _split_exec_args(raw_args: List[str]):
     """
     if "--" in raw_args:
         idx = raw_args.index("--")
-        return raw_args[:idx], raw_args[idx + 1:]
+        return raw_args[:idx], raw_args[idx + 1 :]
 
     pre: List[str] = []
     value_flags = {"--cwd", "--timeout", "--root"}
@@ -152,7 +152,9 @@ def _print_discovery_payload(
         print(f"Discovered Managed Virtual Environments ({len(mvenvs)}):")
         for r in mvenvs:
             sov = " [sovereign]" if r.get("is_sovereign") else ""
-            print(f"  - {r['name']:<20} Python {r.get('python_version', 'unknown'):<8} ({len(r.get('packages', []))} pkgs){sov}")
+            print(
+                f"  - {r['name']:<20} Python {r.get('python_version', 'unknown'):<8} ({len(r.get('packages', []))} pkgs){sov}"
+            )
             print(f"    Root:   {r.get('path')}")
             print(f"    Python: {r.get('python_path')}")
 
@@ -163,7 +165,9 @@ def _print_discovery_payload(
         for e in interpreters:
             caps = e.get("capabilities")
             score_suffix = f", score={caps['composite_score']:.4f}" if caps else ""
-            print(f"  - {e['name']} (Python {e['version']}, source={e['source_type']}{score_suffix})")
+            print(
+                f"  - {e['name']} (Python {e['version']}, source={e['source_type']}{score_suffix})"
+            )
             print(f"    Executable: {e['executable']}")
 
     return 0
@@ -172,18 +176,34 @@ def _print_discovery_payload(
 def handle_discover_cli(args: List[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="auraseed discover",
-        description="Discover host Python interpreters and existing AuraSeed managed virtual environments."
+        description="Discover host Python interpreters and existing AuraSeed managed virtual environments.",
     )
     parser.add_argument(
         "--adapter",
         default="all",
         help="Interpreter discovery adapter filter (all, windows_registry, linux_system, macos_system, toolchains, embedded_apps, arcpro, qgis)",
     )
-    parser.add_argument("--interpreters-only", action="store_true", help="Only scan host base interpreters")
-    parser.add_argument("--mvenvs-only", action="store_true", help="Only scan managed virtual environments")
-    parser.add_argument("--no-registry", action="store_true", help="Skip global OS registry manifests and default ~/.auraseed directories")
-    parser.add_argument("--probe", action="store_true", help="Probe runtime capabilities, ABI tags, and composite scores")
-    parser.add_argument("--no-cache", action="store_true", help="Bypass persistent ~/.auraseed/discovery_cache.json when probing")
+    parser.add_argument(
+        "--interpreters-only", action="store_true", help="Only scan host base interpreters"
+    )
+    parser.add_argument(
+        "--mvenvs-only", action="store_true", help="Only scan managed virtual environments"
+    )
+    parser.add_argument(
+        "--no-registry",
+        action="store_true",
+        help="Skip global OS registry manifests and default ~/.auraseed directories",
+    )
+    parser.add_argument(
+        "--probe",
+        action="store_true",
+        help="Probe runtime capabilities, ABI tags, and composite scores",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Bypass persistent ~/.auraseed/discovery_cache.json when probing",
+    )
     parser.add_argument(
         "--require-module",
         action="append",
@@ -236,7 +256,9 @@ def register_platform_strategies(manager: DiscoveryManager, adapter: str) -> Non
 
 
 def handle_mvenv_cli(args: List[str]) -> int:
-    parser = argparse.ArgumentParser(prog="auraseed mvenv", description="Manage and catalog sovereign virtual environments.")
+    parser = argparse.ArgumentParser(
+        prog="auraseed mvenv", description="Manage and catalog sovereign virtual environments."
+    )
     subparsers = parser.add_subparsers(dest="mvenv_cmd", help="Subcommand to execute")
 
     # list
@@ -245,20 +267,48 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_list.add_argument("--root", type=str, help="Custom mvenv root directory")
 
     # discover
-    p_discover = subparsers.add_parser("discover", help="Discover host Python interpreters and managed virtual environments")
+    p_discover = subparsers.add_parser(
+        "discover", help="Discover host Python interpreters and managed virtual environments"
+    )
     p_discover.add_argument(
         "--adapter",
         default="all",
         help="Interpreter discovery adapter filter (all, windows_registry, linux_system, macos_system, toolchains, embedded_apps, arcpro, qgis)",
     )
-    p_discover.add_argument("--interpreters", action="store_true", help="Include base host interpreters (text output focuses on interpreters when set alone)")
-    p_discover.add_argument("--interpreters-only", action="store_true", help="Only scan base host Python interpreters")
-    p_discover.add_argument("--mvenvs-only", action="store_true", help="Only scan managed virtual environments")
-    p_discover.add_argument("--no-registry", action="store_true", help="Skip global OS registry manifests and default ~/.auraseed directories")
-    p_discover.add_argument("--probe", action="store_true", help="Probe runtime capabilities, ABI tags, and composite scores")
-    p_discover.add_argument("--no-cache", action="store_true", help="Bypass persistent ~/.auraseed/discovery_cache.json when probing")
-    p_discover.add_argument("--require-module", action="append", help="Required importable module(s), comma-separated")
-    p_discover.add_argument("--require-package", action="append", help="Preferred preinstalled package(s), comma-separated")
+    p_discover.add_argument(
+        "--interpreters",
+        action="store_true",
+        help="Include base host interpreters (text output focuses on interpreters when set alone)",
+    )
+    p_discover.add_argument(
+        "--interpreters-only", action="store_true", help="Only scan base host Python interpreters"
+    )
+    p_discover.add_argument(
+        "--mvenvs-only", action="store_true", help="Only scan managed virtual environments"
+    )
+    p_discover.add_argument(
+        "--no-registry",
+        action="store_true",
+        help="Skip global OS registry manifests and default ~/.auraseed directories",
+    )
+    p_discover.add_argument(
+        "--probe",
+        action="store_true",
+        help="Probe runtime capabilities, ABI tags, and composite scores",
+    )
+    p_discover.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Bypass persistent ~/.auraseed/discovery_cache.json when probing",
+    )
+    p_discover.add_argument(
+        "--require-module", action="append", help="Required importable module(s), comma-separated"
+    )
+    p_discover.add_argument(
+        "--require-package",
+        action="append",
+        help="Preferred preinstalled package(s), comma-separated",
+    )
     p_discover.add_argument("--root", type=str, help="Custom mvenv root directory")
     p_discover.add_argument("--json", action="store_true", help="Output as JSON")
 
@@ -268,7 +318,10 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_create.add_argument("--packages", nargs="+", help="Pip packages to install")
     p_create.add_argument("-r", "--requirements", help="Path to requirements.txt")
     p_create.add_argument("--base", help="Path to base Python executable")
-    p_create.add_argument("--spec", help="Version specifier constraint for discovered interpreter (e.g. '>=3.11', '==3.12.*')")
+    p_create.add_argument(
+        "--spec",
+        help="Version specifier constraint for discovered interpreter (e.g. '>=3.11', '==3.12.*')",
+    )
     p_create.add_argument("--adapter", default="all", help="Interpreter discovery adapter")
     p_create.add_argument("--no-sovereign", action="store_true", help="Disable host isolation")
     p_create.add_argument("--force", action="store_true", help="Overwrite if directory exists")
@@ -283,14 +336,23 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_info.add_argument("--json", action="store_true", help="Output as JSON")
 
     # activate
-    p_activate = subparsers.add_parser("activate", help="Print activation scripts, python path, and shell commands for an mvenv")
+    p_activate = subparsers.add_parser(
+        "activate", help="Print activation scripts, python path, and shell commands for an mvenv"
+    )
     p_activate.add_argument("name", help="Name or path of the mvenv")
-    p_activate.add_argument("--shell", choices=["powershell", "cmd", "bash", "all"], default="all", help="Target shell format")
+    p_activate.add_argument(
+        "--shell",
+        choices=["powershell", "cmd", "bash", "all"],
+        default="all",
+        help="Target shell format",
+    )
     p_activate.add_argument("--root", type=str, help="Custom mvenv root directory")
     p_activate.add_argument("--json", action="store_true", help="Output as JSON")
 
     # run
-    p_run = subparsers.add_parser("run", help="Run an arbitrary command inside an mvenv with isolated VIRTUAL_ENV and PATH")
+    p_run = subparsers.add_parser(
+        "run", help="Run an arbitrary command inside an mvenv with isolated VIRTUAL_ENV and PATH"
+    )
     p_run.add_argument("name", help="Name or path of the mvenv")
     p_run.add_argument("--cwd", type=str, help="Working directory for the command")
     p_run.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds")
@@ -298,7 +360,9 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_run.add_argument("--json", action="store_true", help="Output structured JSON result")
 
     # python
-    p_python = subparsers.add_parser("python", help="Run Python inside an mvenv (e.g. `-c ...`, `-m ...`, script.py)")
+    p_python = subparsers.add_parser(
+        "python", help="Run Python inside an mvenv (e.g. `-c ...`, `-m ...`, script.py)"
+    )
     p_python.add_argument("name", help="Name or path of the mvenv")
     p_python.add_argument("--cwd", type=str, help="Working directory for execution")
     p_python.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds")
@@ -351,11 +415,17 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_import.add_argument("--json", action="store_true", help="Output as JSON")
 
     # merge
-    p_merge = subparsers.add_parser("merge", help="Merge multiple mvenvs to consolidate packages and save disk space")
+    p_merge = subparsers.add_parser(
+        "merge", help="Merge multiple mvenvs to consolidate packages and save disk space"
+    )
     p_merge.add_argument("sources", nargs="+", help="Source mvenv names to merge")
     p_merge.add_argument("--target", required=True, help="Target merged mvenv name")
-    p_merge.add_argument("--delete-sources", action="store_true", help="Delete source mvenvs to reclaim disk space")
-    p_merge.add_argument("--no-repoint", action="store_true", help="Do not run host app repoint hook")
+    p_merge.add_argument(
+        "--delete-sources", action="store_true", help="Delete source mvenvs to reclaim disk space"
+    )
+    p_merge.add_argument(
+        "--no-repoint", action="store_true", help="Do not run host app repoint hook"
+    )
     p_merge.add_argument("--root", type=str, help="Custom mvenv root directory")
     p_merge.add_argument("--json", action="store_true", help="Output as JSON")
 
@@ -381,16 +451,22 @@ def handle_mvenv_cli(args: List[str]) -> int:
             print(f"Cataloged Managed Virtual Environments ({len(records)} in {mgr.root_path}):")
             for r in records:
                 sov = " [sovereign]" if r.is_sovereign else ""
-                print(f"  - {r.name:<20} Python {r.python_version:<8} ({len(r.packages)} pkgs){sov}")
+                print(
+                    f"  - {r.name:<20} Python {r.python_version:<8} ({len(r.packages)} pkgs){sov}"
+                )
                 print(f"    Path: {r.python_path}")
         return 0
 
     if parsed.mvenv_cmd == "discover":
-        interpreters_only = bool(parsed.interpreters_only or (parsed.interpreters and not parsed.mvenvs_only))
+        interpreters_only = bool(
+            parsed.interpreters_only or (parsed.interpreters and not parsed.mvenvs_only)
+        )
         return _print_discovery_payload(
             mgr=mgr,
             adapter=parsed.adapter,
-            interpreters_only=interpreters_only if not parsed.json else bool(parsed.interpreters_only),
+            interpreters_only=interpreters_only
+            if not parsed.json
+            else bool(parsed.interpreters_only),
             mvenvs_only=bool(parsed.mvenvs_only),
             include_registry=not parsed.no_registry,
             as_json=bool(parsed.json),
@@ -411,7 +487,7 @@ def handle_mvenv_cli(args: List[str]) -> int:
             force=parsed.force,
             target_dir=parsed.dest,
             python_spec=parsed.spec,
-            adapter=parsed.adapter
+            adapter=parsed.adapter,
         )
         try:
             rec = mgr.create_venv(req)
@@ -472,7 +548,10 @@ def handle_mvenv_cli(args: List[str]) -> int:
 
     if parsed.mvenv_cmd in ("run", "python"):
         if not exec_tail:
-            print(f"Error: no {'python arguments' if parsed.mvenv_cmd == 'python' else 'command'} provided.", file=sys.stderr)
+            print(
+                f"Error: no {'python arguments' if parsed.mvenv_cmd == 'python' else 'command'} provided.",
+                file=sys.stderr,
+            )
             return 1
         try:
             if parsed.mvenv_cmd == "python":
@@ -503,13 +582,18 @@ def handle_mvenv_cli(args: List[str]) -> int:
 
     if parsed.mvenv_cmd == "install":
         if not parsed.requirements and not parsed.packages:
-            print("Error specifying packages: provide package names or -r/--requirements.", file=sys.stderr)
+            print(
+                "Error specifying packages: provide package names or -r/--requirements.",
+                file=sys.stderr,
+            )
             return 1
         try:
             if parsed.requirements:
                 rec = mgr.install_requirements(parsed.name, parsed.requirements)
             else:
-                rec = mgr.install_packages(parsed.name, parsed.packages or [], upgrade=parsed.upgrade)
+                rec = mgr.install_packages(
+                    parsed.name, parsed.packages or [], upgrade=parsed.upgrade
+                )
             if getattr(parsed, "json", False):
                 print(json.dumps(rec.to_dict(), indent=2))
             else:
@@ -540,7 +624,10 @@ def handle_mvenv_cli(args: List[str]) -> int:
                 print(f"  Executable: {res.get('python_path')}")
                 print(f"  Version:    {res.get('python_version')}")
             else:
-                print(f"[FAIL] Mvenv '{parsed.name}' failed verification: {res.get('error')}", file=sys.stderr)
+                print(
+                    f"[FAIL] Mvenv '{parsed.name}' failed verification: {res.get('error')}",
+                    file=sys.stderr,
+                )
         return 0 if res.get("valid") else 1
 
     if parsed.mvenv_cmd == "provenance":
@@ -603,10 +690,14 @@ def handle_mvenv_cli(args: List[str]) -> int:
                 print(json.dumps(res, indent=2))
             else:
                 saved_mb = f"{res.get('reclaimed_bytes', 0) / (1024 * 1024):.1f} MB"
-                print(f"Successfully merged {len(res.get('merged_sources', []))} mvenvs into '{parsed.target}'.")
+                print(
+                    f"Successfully merged {len(res.get('merged_sources', []))} mvenvs into '{parsed.target}'."
+                )
                 print(f"  Packages installed: {res.get('packages_installed', 0)}")
                 if res.get("deleted_sources"):
-                    print(f"  Pruned sources: {', '.join(res.get('deleted_sources'))} (reclaimed {saved_mb})")
+                    print(
+                        f"  Pruned sources: {', '.join(res.get('deleted_sources'))} (reclaimed {saved_mb})"
+                    )
                 if res.get("repointed_apps"):
                     print(f"  Repointed apps: {', '.join(res.get('repointed_apps'))}")
             return 0
@@ -618,12 +709,25 @@ def handle_mvenv_cli(args: List[str]) -> int:
 
 
 def handle_serve_cli(args: List[str]) -> int:
-    parser = argparse.ArgumentParser(prog="auraseed serve", description="Run the AuraSeed API and MCP server.")
-    parser.add_argument("--host", default=None, help="Host interface to bind (default: AURASEED_BIND_HOST or 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=None, help="HTTP port to listen on (default: AURASEED_PORT or 7099)")
+    parser = argparse.ArgumentParser(
+        prog="auraseed serve", description="Run the AuraSeed API and MCP server."
+    )
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Host interface to bind (default: AURASEED_BIND_HOST or 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="HTTP port to listen on (default: AURASEED_PORT or 7099)",
+    )
     parser.add_argument("--root", help="Custom mvenv root directory")
     parser.add_argument("--mcp", action="store_true", help="Run MCP stdio server instead of HTTP")
-    parser.add_argument("--mas", action="store_true", help="Run as an AuraGrid Managed Application Service")
+    parser.add_argument(
+        "--mas", action="store_true", help="Run as an AuraGrid Managed Application Service"
+    )
 
     parsed = parser.parse_args(args)
     root_path = Path(parsed.root) if parsed.root else None
@@ -645,27 +749,56 @@ def handle_serve_cli(args: List[str]) -> int:
 def handle_p2p_cli(args: List[str]) -> int:
     from auraseed.grid.peer_transfer import P2PVenvClient
 
-    parser = argparse.ArgumentParser(prog="auraseed p2p", description="P2P venv transfer between nodes.")
+    parser = argparse.ArgumentParser(
+        prog="auraseed p2p", description="P2P venv transfer between nodes."
+    )
     parser.add_argument("action", choices=["pull", "push"], help="Pull or push bundle")
     parser.add_argument("peer_url", help="Peer node URL")
     parser.add_argument("name", help="Mvenv name")
     parser.add_argument("--root", help="Custom mvenv root directory")
+    parser.add_argument(
+        "--no-force",
+        action="store_true",
+        help="Do not overwrite an existing local mvenv when pulling",
+    )
+    parser.add_argument("--json", action="store_true", help="Output JSON")
 
     parsed = parser.parse_args(args)
     root_path = Path(parsed.root) if parsed.root else None
     mgr = MvenvManager(root_path)
     client = P2PVenvClient(mgr)
 
-    if parsed.action == "pull":
-        print(f"[AuraSeed P2P] Pulling '{parsed.name}' from {parsed.peer_url}...")
-        rec = client.fetch_bundle_from_peer(parsed.peer_url, parsed.name, force=True)
-        print(f"[AuraSeed P2P] Successfully imported '{rec.name}' ({rec.python_version}).")
-        return 0
-    if parsed.action == "push":
-        print(f"[AuraSeed P2P] Pushing '{parsed.name}' to {parsed.peer_url}...")
-        resp = client.push_bundle_to_peer(parsed.peer_url, parsed.name)
-        print(f"[AuraSeed P2P] Peer response: {json.dumps(resp, indent=2)}")
-        return 0
+    try:
+        if parsed.action == "pull":
+            if not parsed.json:
+                print(f"[AuraSeed P2P] Pulling '{parsed.name}' from {parsed.peer_url}...")
+            rec = client.fetch_bundle_from_peer(
+                parsed.peer_url, parsed.name, force=not parsed.no_force
+            )
+            if parsed.json:
+                print(
+                    json.dumps(
+                        {"success": True, "action": "pull", "mvenv": rec.to_dict()}, indent=2
+                    )
+                )
+            else:
+                print(f"[AuraSeed P2P] Successfully imported '{rec.name}' ({rec.python_version}).")
+            return 0
+        if parsed.action == "push":
+            if not parsed.json:
+                print(f"[AuraSeed P2P] Pushing '{parsed.name}' to {parsed.peer_url}...")
+            resp = client.push_bundle_to_peer(parsed.peer_url, parsed.name)
+            if parsed.json:
+                print(json.dumps({"success": True, "action": "push", "response": resp}, indent=2))
+            else:
+                print(f"[AuraSeed P2P] Peer response: {json.dumps(resp, indent=2)}")
+            return 0
+    except Exception as exc:
+        if parsed.json:
+            print(json.dumps({"success": False, "error": str(exc)}, indent=2))
+        else:
+            print(f"[AuraSeed P2P] Error: {exc}", file=sys.stderr)
+        return 1
 
     return 1
 
@@ -679,16 +812,29 @@ def handle_cleanup_cli(args: List[str]) -> int:
     )
     sub = parser.add_subparsers(dest="cleanup_cmd", required=True)
 
-    p_app = sub.add_parser("app", help="Delete a legacy AuraSeed-installed application and its state")
+    p_app = sub.add_parser(
+        "app", help="Delete a legacy AuraSeed-installed application and its state"
+    )
     p_app.add_argument("name", help="Legacy application name (e.g. bijou)")
     p_app.add_argument("--keep-mvenv", action="store_true", help="Preserve any matching mvenv")
     p_app.add_argument("--no-registry", action="store_true", help="Skip OS registry/env cleanup")
     p_app.add_argument("--json", action="store_true", help="Output as JSON")
 
-    p_self = sub.add_parser("self", help="Completely remove AuraSeed state, registry keys, env vars, and optional package")
+    p_self = sub.add_parser(
+        "self",
+        help="Completely remove AuraSeed state, registry keys, env vars, and optional package",
+    )
     p_self.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
-    p_self.add_argument("--remove-package", action="store_true", help="Also pip-uninstall the auraseed Python package")
-    p_self.add_argument("--purge-bootstrapped-python", action="store_true", help="Also delete AuraSeedBootstrapped registry entries")
+    p_self.add_argument(
+        "--remove-package",
+        action="store_true",
+        help="Also pip-uninstall the auraseed Python package",
+    )
+    p_self.add_argument(
+        "--purge-bootstrapped-python",
+        action="store_true",
+        help="Also delete AuraSeedBootstrapped registry entries",
+    )
     p_self.add_argument("--no-registry", action="store_true", help="Skip OS registry/env cleanup")
     p_self.add_argument("--json", action="store_true", help="Output as JSON")
 
@@ -702,12 +848,20 @@ def handle_cleanup_cli(args: List[str]) -> int:
         if parsed.json:
             print(json.dumps(report, indent=2))
         else:
-            print(f"[AuraSeed] Cleaned app '{parsed.name}': {len(report['removed_paths'])} paths removed.")
+            print(
+                f"[AuraSeed] Cleaned app '{parsed.name}': {len(report['removed_paths'])} paths removed."
+            )
         return 0
 
     if parsed.cleanup_cmd == "self":
         if not parsed.yes and sys.stdin.isatty():
-            reply = input("[AuraSeed] Remove all AuraSeed apps, mvenvs, user dirs, env vars, and registry keys? [y/N]: ").strip().lower()
+            reply = (
+                input(
+                    "[AuraSeed] Remove all AuraSeed apps, mvenvs, user dirs, env vars, and registry keys? [y/N]: "
+                )
+                .strip()
+                .lower()
+            )
             if reply not in ("y", "yes"):
                 print("[AuraSeed] Cleanup cancelled.")
                 return 1
@@ -741,9 +895,15 @@ def handle_install_self_cli(args: List[str]) -> int:
     parser.add_argument("--wheelhouse", default=None, help="Offline wheelhouse directory")
     parser.add_argument("--base-python", default=None, help="Base Python executable to seed from")
     parser.add_argument("--editable", action="store_true", help="Install in editable mode")
-    parser.add_argument("--no-register", action="store_true", help="Skip HKCU registry and env var registration")
-    parser.add_argument("--add-to-path", action="store_true", help="Add standalone bin directory to HKCU PATH")
-    parser.add_argument("--no-start-menu", action="store_true", help="Skip Start Menu shortcut registration")
+    parser.add_argument(
+        "--no-register", action="store_true", help="Skip HKCU registry and env var registration"
+    )
+    parser.add_argument(
+        "--add-to-path", action="store_true", help="Add standalone bin directory to HKCU PATH"
+    )
+    parser.add_argument(
+        "--no-start-menu", action="store_true", help="Skip Start Menu shortcut registration"
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON")
 
     parsed = parser.parse_args(args)
@@ -760,7 +920,9 @@ def handle_install_self_cli(args: List[str]) -> int:
     if parsed.json:
         print(json.dumps(report, indent=2))
     else:
-        print(f"[AuraSeed] Installed standalone -> {report['install_dir']} (python={report['python_path']})")
+        print(
+            f"[AuraSeed] Installed standalone -> {report['install_dir']} (python={report['python_path']})"
+        )
     return 0
 
 
@@ -806,7 +968,9 @@ def handle_refresh_cache_cli(args: List[str]) -> int:
         prog="auraseed refresh-os-cache",
         description="Trigger OS Start Menu / shell icon & shortcut cache refresh.",
     )
-    parser.add_argument("--dir", dest="target_dir", default=None, help="Optional directory to notify")
+    parser.add_argument(
+        "--dir", dest="target_dir", default=None, help="Optional directory to notify"
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON")
 
     parsed = parser.parse_args(args)
@@ -825,7 +989,7 @@ def _handle_migrated_app_command(cmd: str) -> int:
         "package-app": "aurasprout package",
         "bundle-app": "aurasprout package",
         "package": "aurasprout package",
-        "deploy": "aurasprout deploy",
+        "deploy": "aurasprout install / aurasprout catalog push",
         "catalog": "aurasprout catalog",
     }
     target = guidance.get(cmd, "aurasprout")
@@ -837,9 +1001,30 @@ def _handle_migrated_app_command(cmd: str) -> int:
     return 2
 
 
+def _print_root_help() -> None:
+    print(
+        "usage: auraseed <command> [options]\n\n"
+        "AuraSeed: Sovereign Python runtime discovery & managed virtual environment (mvenv) engine.\n\n"
+        "commands:\n"
+        "  discover             Discover host Python runtimes & existing mvenvs\n"
+        "  mvenv                Manage sovereign virtual environments (list/create/info/verify/install/run/activate/merge/delete)\n"
+        "  serve                Start the AuraSeed REST + Streamable MCP API server\n"
+        "  p2p                  Pull or push mvenv bundles with a peer AuraSeed node\n"
+        "  gui                  Launch the standalone AuraSeed MVenv desktop UI\n"
+        "  install-self         Install AuraSeed standalone in user space\n"
+        "  register-launcher    Register OS Start Menu / desktop launcher\n"
+        "  refresh-os-cache     Refresh OS shell/launcher caches\n"
+        "  cleanup              Clean up legacy AuraSeed apps or uninstall self\n\n"
+        "Run 'auraseed <command> --help' for command-specific options."
+    )
+
+
 def main() -> int:
     if len(sys.argv) > 1:
         early_cmd = sys.argv[1].lower()
+        if early_cmd in ("-h", "--help"):
+            _print_root_help()
+            return 0
         if early_cmd == "cleanup":
             return handle_cleanup_cli(sys.argv[2:])
         if early_cmd in ("uninstall", "uninstall-self"):
@@ -852,16 +1037,27 @@ def main() -> int:
             return handle_refresh_cache_cli(sys.argv[2:])
 
     from auraseed.provision.config_manager import apply_user_configs
-    quiet_mode = ("--json" in sys.argv or "--mcp" in sys.argv)
+
+    cmd_hint = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+    quiet_mode = "--json" in sys.argv or "--mcp" in sys.argv or cmd_hint == "serve"
     apply_user_configs(auto_yes=quiet_mode, quiet=quiet_mode)
     if len(sys.argv) > 1:
         cmd = sys.argv[1].lower()
         if cmd == "discover":
             return handle_discover_cli(sys.argv[2:])
-        if cmd in ("install-app", "install", "package-app", "bundle-app", "package", "deploy", "catalog"):
+        if cmd in (
+            "install-app",
+            "install",
+            "package-app",
+            "bundle-app",
+            "package",
+            "deploy",
+            "catalog",
+        ):
             return _handle_migrated_app_command(cmd)
         if cmd in ("gui", "hub", "mvenv-gui"):
             from auraseed.gui import launch_gui
+
             return launch_gui()
         if cmd == "mvenv":
             return handle_mvenv_cli(sys.argv[2:])
@@ -871,14 +1067,46 @@ def main() -> int:
             return handle_p2p_cli(sys.argv[2:])
 
     # Legacy Discovery / Seeding flow
-    parser = argparse.ArgumentParser(description="AuraSeed: Zero-privilege Python runtime discovery and environment seeding engine.")
-    parser.add_argument("--strategy", choices=["interactive", "latest", "spec"], default="interactive", help="Selection strategy for discovery.")
-    parser.add_argument("--spec", type=str, help="Version specifier (e.g. >=3.10) if strategy is 'spec'.")
-    parser.add_argument("--dest", type=str, help="Destination folder for the sovereign venv. Defaults to ~/.auraseed/venvs/<env_name>")
-    parser.add_argument("--adapter", type=str, default="all", help="Which discovery adapter to prioritize.")
-    parser.add_argument("--relaunch", type=str, help="Optional path to a Python script to relaunch in the new environment.")
-    parser.add_argument("--force", action="store_true", help="Force re-seeding if destination folder already exists.")
-    parser.add_argument("--no-register", action="store_true", help="Skip registering the environment in the OS registry.")
+    print(
+        "[AuraSeed] Note: top-level seeding into ~/.auraseed/venvs is deprecated; "
+        "prefer 'auraseed mvenv create <name>' for cataloged mvenvs.",
+        file=sys.stderr,
+    )
+    parser = argparse.ArgumentParser(
+        description="AuraSeed: Zero-privilege Python runtime discovery and environment seeding engine."
+    )
+    parser.add_argument(
+        "--strategy",
+        choices=["interactive", "latest", "spec"],
+        default="interactive",
+        help="Selection strategy for discovery.",
+    )
+    parser.add_argument(
+        "--spec", type=str, help="Version specifier (e.g. >=3.10) if strategy is 'spec'."
+    )
+    parser.add_argument(
+        "--dest",
+        type=str,
+        help="Destination folder for the sovereign venv. Defaults to ~/.auraseed/venvs/<env_name>",
+    )
+    parser.add_argument(
+        "--adapter", type=str, default="all", help="Which discovery adapter to prioritize."
+    )
+    parser.add_argument(
+        "--relaunch",
+        type=str,
+        help="Optional path to a Python script to relaunch in the new environment.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force re-seeding if destination folder already exists.",
+    )
+    parser.add_argument(
+        "--no-register",
+        action="store_true",
+        help="Skip registering the environment in the OS registry.",
+    )
 
     args = parser.parse_args()
 
@@ -923,6 +1151,7 @@ def main() -> int:
     else:
         if dest_path.exists() and args.force:
             import shutil
+
             shutil.rmtree(dest_path)
 
         print(f"[AuraSeed] Seeding sovereign environment at {dest_path}...")
@@ -935,25 +1164,23 @@ def main() -> int:
 
         from datetime import datetime, timezone
         from auraseed.models import IsolationStatus, SelectedInterpreterContext
+
         now_str = datetime.now(timezone.utc).isoformat()
         manifest = SeedManifest(
-            seed_version="1.1.1",
+            seed_version="1.2.0",
             created_at=now_str,
             selected_interpreter=SelectedInterpreterContext(
                 executable=str(selected_env.executable),
                 version=selected_env.version,
                 adapter=selected_env.source_type,
-                selection_rule=args.strategy
+                selection_rule=args.strategy,
             ),
-            isolation_status=IsolationStatus(
-                frozen=True,
-                system_site_packages_severed=True
-            ),
+            isolation_status=IsolationStatus(frozen=True, system_site_packages_severed=True),
             is_default_selection=True,
             target_env_id=selected_env.id,
             version=selected_env.version,
             source_type=selected_env.source_type,
-            is_default=True
+            is_default=True,
         )
         write_seed_manifest(dest_path, manifest)
         generate_launchers(dest_path)
@@ -966,15 +1193,18 @@ def main() -> int:
         try:
             if sys_plat == "windows":
                 from auraseed.registry.win import WindowsRegistryAdapter
+
                 reg = WindowsRegistryAdapter()
                 reg.register_environment(env_name, str(dest_path))
             elif sys_plat == "linux":
                 from auraseed.registry.linux import LinuxRegistryAdapter
+
                 reg = LinuxRegistryAdapter()
                 reg.register_environment(env_name, str(dest_path))
             elif sys_plat == "darwin":
-                from auraseed.registry.mac import MacRegistryAdapter
-                reg = MacRegistryAdapter()
+                from auraseed.registry.mac import MacOSRegistryAdapter
+
+                reg = MacOSRegistryAdapter()
                 reg.register_environment(env_name, str(dest_path))
         except Exception as e:
             print(f"[AuraSeed] Warning: Failed to register environment with OS ({e})")
@@ -992,7 +1222,9 @@ def main() -> int:
 
         print(f"[AuraSeed] Relaunching plugin script: {relaunch_script}")
         is_win = platform.system().lower() == "windows"
-        venv_python = dest_path / "Scripts" / "python.exe" if is_win else dest_path / "bin" / "python"
+        venv_python = (
+            dest_path / "Scripts" / "python.exe" if is_win else dest_path / "bin" / "python"
+        )
 
         cmd = [str(venv_python), str(relaunch_script)]
         try:

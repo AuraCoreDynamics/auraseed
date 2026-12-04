@@ -30,4 +30,4 @@ To resolve the chicken-and-egg problem of requiring Python to discover Python, A
 ## Zero External Runtime Dependencies
 
 AuraSeed Core MUST rely strictly on the Python Standard Library (`venv`, `subprocess`, `winreg`, `pathlib`, `json`, `urllib`, `shutil`, `importlib`). 
-Any provisioner requiring third-party libraries (e.g., `requests`, `keyring`, `cryptography`) MUST be isolated into a secondary plugin repository (`auraseed-plugins`).
+Any provisioner or higher-level orchestration requiring third-party libraries (e.g., `httpx`, `pydantic`, `paramiko`) MUST remain outside `auraseed` core (e.g., in `aurasprout` or downstream packages).

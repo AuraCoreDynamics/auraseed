@@ -3,12 +3,14 @@ import platform
 from pathlib import Path
 from auraseed.models import DiscoveredEnvironment
 
+
 class HostIsolationEngine:
     """
     Operational Sovereignty Engine:
     Migrates base runtime, anchors dependent DLLs, binds site-packages,
     configures dll directory loaders, and completely severs pyvenv.cfg from host runtime.
     """
+
     def isolate(self, target_env: DiscoveredEnvironment, venv_path: Path) -> None:
         """
         Executes complete operational sovereignty isolation routine.
@@ -32,11 +34,63 @@ class HostIsolationEngine:
         src_dir = target_env.executable.parent
 
         # 1. Copy python executables to base_dir
-        for exe_name in ("python.exe", "pythonw.exe", "python.pdb", "python3.exe", "python312.exe"):
-            src_exe = src_dir / exe_name
-            dst_exe = base_dir / exe_name
-            if src_exe.exists() and not dst_exe.exists():
-                shutil.copy2(src_exe, dst_exe)
+        if is_windows:
+            exe_candidates = {
+                "python.exe",
+                "pythonw.exe",
+                "python.pdb",
+                "python3.exe",
+                target_env.executable.name,
+            }
+            for py_exe in src_dir.glob("python*.exe"):
+                exe_candidates.add(py_exe.name)
+            for exe_name in sorted(exe_candidates):
+                src_exe = src_dir / exe_name
+                dst_exe = base_dir / exe_name
+                if src_exe.exists() and not dst_exe.exists():
+                    shutil.copy2(src_exe, dst_exe)
+        else:
+            posix_base_bin = base_dir / "bin"
+            posix_base_bin.mkdir(parents=True, exist_ok=True)
+            for exe_src in [target_env.executable, src_dir / "python3", src_dir / "python"]:
+                if exe_src.exists() and exe_src.is_file():
+                    dst = posix_base_bin / exe_src.name
+                    if not dst.exists():
+                        shutil.copy2(exe_src, dst)
+            target_dst = posix_base_bin / "python"
+            if target_env.executable.exists() and not target_dst.exists():
+                shutil.copy2(target_env.executable, target_dst)
+            posix_bin = venv_path / "bin"
+            posix_bin.mkdir(parents=True, exist_ok=True)
+            if target_env.executable.exists() and not (posix_bin / "python").exists():
+                shutil.copy2(target_env.executable, posix_bin / "python")
+
+            # Copy POSIX shared libpython and stdlib lib/pythonX.Y (excluding site-packages)
+            host_root = src_dir.parent if src_dir.name == "bin" else src_dir
+            host_lib = host_root / "lib"
+            if host_lib.exists() and host_lib.is_dir():
+                dst_lib_root = base_dir / "lib"
+                dst_lib_root.mkdir(parents=True, exist_ok=True)
+                for shared in list(host_lib.glob("libpython*.so*")) + list(
+                    host_lib.glob("libpython*.dylib")
+                ):
+                    dst_shared = dst_lib_root / shared.name
+                    if not dst_shared.exists() and shared.is_file():
+                        shutil.copy2(shared, dst_shared)
+                for py_subdir in host_lib.glob("python3.*"):
+                    if not py_subdir.is_dir():
+                        continue
+                    dst_py_sub = dst_lib_root / py_subdir.name
+                    dst_py_sub.mkdir(parents=True, exist_ok=True)
+                    for item in py_subdir.iterdir():
+                        if item.name == "site-packages":
+                            continue
+                        dst_item = dst_py_sub / item.name
+                        if not dst_item.exists():
+                            if item.is_dir():
+                                shutil.copytree(item, dst_item)
+                            else:
+                                shutil.copy2(item, dst_item)
 
         # 2. Copy DLLs from interpreter directory to base_dir
         if is_windows:
@@ -324,13 +378,22 @@ class HostIsolationEngine:
         """
         base_dir = venv_path / "base"
         pyvenv_cfg = venv_path / "pyvenv.cfg"
+        is_windows = platform.system().lower() == "windows"
+        if is_windows:
+            base_python = base_dir / "python.exe"
+            if not base_python.exists():
+                base_python = base_dir / target_env.executable.name
+        else:
+            base_python = base_dir / "bin" / "python"
+            if not base_python.exists():
+                base_python = base_dir / "bin" / target_env.executable.name
 
         cfg_lines = []
-        cfg_lines.append(f"home = {base_dir}")
+        cfg_lines.append(f"home = {base_python.parent}")
         cfg_lines.append("include-system-site-packages = false")
         cfg_lines.append(f"version = {target_env.version}")
-        cfg_lines.append(f"executable = {base_dir / 'python.exe'}")
-        cfg_lines.append(f"command = {base_dir / 'python.exe'} -m venv {venv_path}")
+        cfg_lines.append(f"executable = {base_python}")
+        cfg_lines.append(f"command = {base_python} -m venv {venv_path}")
 
         pyvenv_cfg.write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
 

@@ -54,7 +54,9 @@ class DiscoveryManager:
                         )
                     if cached is not None:
                         env.capabilities = cached.capabilities
-                        if (not env.version or env.version in ("unknown", "3.x")) and cached.version:
+                        if (
+                            not env.version or env.version in ("unknown", "3.x")
+                        ) and cached.version:
                             env.version = cached.version
                     else:
                         active_prober.probe(
@@ -62,7 +64,12 @@ class DiscoveryManager:
                             required_modules=required_modules,
                             required_packages=required_packages,
                         )
-                        if use_cache and active_cache is not None and not required_modules and not required_packages:
+                        if (
+                            use_cache
+                            and active_cache is not None
+                            and not required_modules
+                            and not required_packages
+                        ):
                             active_cache.put(env)
                 results[env.id] = env
         return results

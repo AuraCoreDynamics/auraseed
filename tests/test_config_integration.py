@@ -8,6 +8,7 @@ from auraseed.provision.config_manager import (
     get_pip_config_path,
 )
 
+
 class TestConfigIntegration(unittest.TestCase):
     def test_apply_and_backup(self):
         with tempfile.TemporaryDirectory() as td:
@@ -28,22 +29,22 @@ class TestConfigIntegration(unittest.TestCase):
 
                 test_cfg = Path(td) / "test_bootstrap.json"
                 test_cfg.write_text(
-                    '{\n'
+                    "{\n"
                     '  "pip": {\n'
                     '    "index_url": "https://nexus.corp.net/repository/pypi/simple",\n'
                     '    "trusted_hosts": ["nexus.corp.net"],\n'
                     '    "proxy": "http://proxy.corp.net:3128"\n'
-                    '  },\n'
+                    "  },\n"
                     '  "conda": {\n'
                     '    "channels": ["https://conda.corp.net/main", "conda-forge"],\n'
                     '    "proxy_servers": {\n'
                     '      "http": "http://proxy.corp.net:3128",\n'
                     '      "https": "http://proxy.corp.net:3128"\n'
-                    '    },\n'
+                    "    },\n"
                     '    "ssl_verify": false\n'
-                    '  }\n'
-                    '}\n',
-                    encoding="utf-8"
+                    "  }\n"
+                    "}\n",
+                    encoding="utf-8",
                 )
 
                 # 1. First run: create files
@@ -54,8 +55,12 @@ class TestConfigIntegration(unittest.TestCase):
 
                 self.assertTrue(pip_file.exists())
                 self.assertTrue(condarc.exists())
-                self.assertIn("index-url = https://nexus.corp.net", pip_file.read_text(encoding="utf-8"))
-                self.assertIn("proxy = http://proxy.corp.net:3128", pip_file.read_text(encoding="utf-8"))
+                self.assertIn(
+                    "index-url = https://nexus.corp.net", pip_file.read_text(encoding="utf-8")
+                )
+                self.assertIn(
+                    "proxy = http://proxy.corp.net:3128", pip_file.read_text(encoding="utf-8")
+                )
                 self.assertIn("https://conda.corp.net/main", condarc.read_text(encoding="utf-8"))
 
                 # 2. Second run: update with backup
@@ -82,6 +87,6 @@ class TestConfigIntegration(unittest.TestCase):
                 else:
                     os.environ.pop("XDG_CONFIG_HOME", None)
 
+
 if __name__ == "__main__":
     unittest.main()
-

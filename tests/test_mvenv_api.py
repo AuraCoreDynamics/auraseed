@@ -41,7 +41,7 @@ class TestMvenvApi(unittest.TestCase):
             f"{self.base_url}{path}",
             data=data,
             headers={"Content-Type": "application/json"},
-            method="POST"
+            method="POST",
         )
         with urllib.request.urlopen(req) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
@@ -64,12 +64,10 @@ class TestMvenvApi(unittest.TestCase):
         self.assertEqual(data.get("total"), 0)
 
         # 2. Create mvenv
-        status, created = self._http_post("/api/v1/mvenv", {
-            "name": "api-env",
-            "base_python": sys.executable,
-            "sovereign": False,
-            "force": True
-        })
+        status, created = self._http_post(
+            "/api/v1/mvenv",
+            {"name": "api-env", "base_python": sys.executable, "sovereign": False, "force": True},
+        )
         self.assertEqual(status, 201)
         self.assertEqual(created.get("name"), "api-env")
 
@@ -126,6 +124,21 @@ class TestMvenvApi(unittest.TestCase):
 
         # Clean up merged env
         self.assertTrue(client.delete_mvenv("merged-consolidated-env"))
+
+    def test_manifest_assets_and_openapi_alignment(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        manifest = json.loads((repo_root / "app.manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["distribution"]["defaultPort"], 7099)
+        self.assertIn("7099", manifest["services"][0]["pythonConfig"]["arguments"])
+
+        for asset_name in ("auraseed.ico", "auraseed.png"):
+            root_bytes = (repo_root / "assets" / asset_name).read_bytes()
+            pkg_bytes = (repo_root / "auraseed" / "assets" / asset_name).read_bytes()
+            self.assertEqual(root_bytes, pkg_bytes)
+
+        spec = json.loads((repo_root / "auraseed" / "openapi.json").read_text(encoding="utf-8"))
+        disc_params = {p["name"] for p in spec["paths"]["/api/v1/discovery"]["get"]["parameters"]}
+        self.assertTrue({"adapter", "probe", "cache", "use_cache"}.issubset(disc_params))
 
 
 if __name__ == "__main__":

@@ -1,12 +1,15 @@
+import io
 import json
 import logging
 import os
+import re
 import sys
 import shutil
 import tarfile
 import hashlib
 import platform
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, Any, List, Optional
 from datetime import datetime, timezone
@@ -20,12 +23,21 @@ from auraseed.discovery.adapters.arcpro import ArcProDiscoverer
 from auraseed.discovery.adapters.qgis import QgisDiscoverer
 from auraseed.discovery.adapters.toolchains import ToolchainDiscoverer
 from auraseed.discovery.adapters.embedded import EmbeddedAppDiscoverer
-from auraseed.governance.rules import CapabilityScoreStrategy, LatestVersionStrategy, VersionSpecStrategy
+from auraseed.governance.rules import (
+    CapabilityScoreStrategy,
+    LatestVersionStrategy,
+    VersionSpecStrategy,
+)
 from auraseed.seed.sovereign import SovereignVenvEngine
 from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.artifacts import generate_launchers
 from auraseed.registry.manager import RegistryManager
-from auraseed.mvenv.models import MvenvRecord, MvenvCreateRequest, MvenvBundleMetadata, MvenvProvenance
+from auraseed.mvenv.models import (
+    MvenvRecord,
+    MvenvCreateRequest,
+    MvenvBundleMetadata,
+    MvenvProvenance,
+)
 from auraseed.mvenv.catalog import MvenvCatalog
 
 _LOG = logging.getLogger(__name__)
@@ -88,8 +100,20 @@ class MvenvManager:
     def list_venvs(self) -> List[MvenvRecord]:
         return self.catalog.list_records()
 
+    @staticmethod
+    def _sanitize_name(name: str) -> str:
+        if not name or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name:
+            return ""
+        return "".join([c if c.isalnum() or c in "-_" else "_" for c in name]).strip("_")
+
     def get_venv(self, name: str) -> Optional[MvenvRecord]:
-        return self.catalog.get_record(name)
+        rec = self.catalog.get_record(name)
+        if rec is not None:
+            return rec
+        safe_name = self._sanitize_name(name)
+        if safe_name and safe_name != name:
+            return self.catalog.get_record(safe_name)
+        return None
 
     def _current_python_env(self) -> DiscoveredEnvironment:
         cur_exe = Path(sys.executable).resolve()
@@ -104,7 +128,12 @@ class MvenvManager:
         win_sp = cur_exe.parent / "Lib" / "site-packages"
         if win_sp.exists():
             site_packages.append(win_sp)
-        posix_sp = cur_exe.parent.parent / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+        posix_sp = (
+            cur_exe.parent.parent
+            / "lib"
+            / f"python{sys.version_info.major}.{sys.version_info.minor}"
+            / "site-packages"
+        )
         if posix_sp.exists():
             site_packages.append(posix_sp)
 
@@ -117,8 +146,8 @@ class MvenvManager:
             site_packages=site_packages,
             metadata={
                 "parent_bin_dir": str(cur_exe.parent),
-                "bin_dirs": [str(b) for b in bin_dirs]
-            }
+                "bin_dirs": [str(b) for b in bin_dirs],
+            },
         )
 
     def _build_discovery_manager(self, adapter: str = "all") -> DiscoveryManager:
@@ -206,7 +235,9 @@ class MvenvManager:
             candidate_reg_dirs.append(Path.home() / "Library" / "Application Support" / "auraseed")
         else:
             xdg_cfg = os.environ.get("XDG_CONFIG_HOME")
-            candidate_reg_dirs.append(Path(xdg_cfg) / "auraseed" if xdg_cfg else Path.home() / ".config" / "auraseed")
+            candidate_reg_dirs.append(
+                Path(xdg_cfg) / "auraseed" if xdg_cfg else Path.home() / ".config" / "auraseed"
+            )
 
         for reg_dir in candidate_reg_dirs:
             try:
@@ -229,7 +260,9 @@ class MvenvManager:
 
                     if not cand_dir.is_dir():
                         continue
-                    if not ((cand_dir / ".mvenv.json").exists() or (cand_dir / "pyvenv.cfg").exists()):
+                    if not (
+                        (cand_dir / ".mvenv.json").exists() or (cand_dir / "pyvenv.cfg").exists()
+                    ):
                         continue
                     resolved_str = str(cand_dir.resolve()).lower()
                     if resolved_str in seen_paths:
@@ -242,7 +275,10 @@ class MvenvManager:
                 continue
 
         # Scan standard ~/.auraseed/{mvenvs,venvs} folders as well
-        for extra_root in (Path.home() / ".auraseed" / "mvenvs", Path.home() / ".auraseed" / "venvs"):
+        for extra_root in (
+            Path.home() / ".auraseed" / "mvenvs",
+            Path.home() / ".auraseed" / "venvs",
+        ):
             try:
                 if not extra_root.exists() or extra_root.resolve() == self.root_path.resolve():
                     continue
@@ -286,7 +322,9 @@ class MvenvManager:
         """
         rec = self._resolve_mvenv(name)
         venv_dir = Path(rec.path)
-        py_exe = Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        py_exe = (
+            Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        )
         pip_exe = Path(rec.pip_path) if rec.pip_path else MvenvCatalog._find_pip_exe(venv_dir)
         is_win = platform.system().lower() == "windows"
         scripts_dir = venv_dir / ("Scripts" if is_win else "bin")
@@ -294,19 +332,31 @@ class MvenvManager:
         activate_ps1 = scripts_dir / "Activate.ps1"
         activate_bat = scripts_dir / "activate.bat"
         activate_sh = (venv_dir / "bin" / "activate") if not is_win else (scripts_dir / "activate")
-        launcher = (venv_dir / "auraseed-run.cmd") if is_win else (venv_dir / "bin" / "auraseed-run.sh")
+        launcher = (
+            (venv_dir / "auraseed-run.cmd") if is_win else (venv_dir / "bin" / "auraseed-run.sh")
+        )
 
         if is_win:
             commands = {
-                "powershell": f'& "{activate_ps1}"' if activate_ps1.exists() else f'$env:PATH = "{scripts_dir};$env:PATH"',
-                "cmd": f'call "{activate_bat}"' if activate_bat.exists() else f'set "PATH={scripts_dir};%PATH%"',
-                "bash": f'source "{activate_sh.as_posix()}"' if activate_sh.exists() else f'export PATH="{scripts_dir.as_posix()}:$PATH"',
+                "powershell": f'& "{activate_ps1}"'
+                if activate_ps1.exists()
+                else f'$env:PATH = "{scripts_dir};$env:PATH"',
+                "cmd": f'call "{activate_bat}"'
+                if activate_bat.exists()
+                else f'set "PATH={scripts_dir};%PATH%"',
+                "bash": f'source "{activate_sh.as_posix()}"'
+                if activate_sh.exists()
+                else f'export PATH="{scripts_dir.as_posix()}:$PATH"',
                 "direct_python": f'"{py_exe}"' if py_exe else "",
             }
         else:
             commands = {
-                "bash": f'. "{activate_sh}"' if activate_sh.exists() else f'export PATH="{scripts_dir}:$PATH"',
-                "powershell": f'& "{activate_ps1}"' if activate_ps1.exists() else f'$env:PATH = "{scripts_dir}:$env:PATH"',
+                "bash": f'. "{activate_sh}"'
+                if activate_sh.exists()
+                else f'export PATH="{scripts_dir}:$PATH"',
+                "powershell": f'& "{activate_ps1}"'
+                if activate_ps1.exists()
+                else f'$env:PATH = "{scripts_dir}:$env:PATH"',
                 "direct_python": f'"{py_exe}"' if py_exe else "",
             }
 
@@ -332,7 +382,7 @@ class MvenvManager:
         python_args: Optional[List[str]] = None,
         cwd: Optional[str] = None,
         extra_env: Optional[Dict[str, str]] = None,
-        timeout: Optional[int] = 300
+        timeout: Optional[int] = 300,
     ) -> Dict[str, Any]:
         """
         Executes a command or Python script inside the managed virtual environment
@@ -340,9 +390,13 @@ class MvenvManager:
         """
         rec = self._resolve_mvenv(name)
         venv_dir = Path(rec.path)
-        py_exe = Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        py_exe = (
+            Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        )
         if not py_exe or not py_exe.exists():
-            raise FileNotFoundError(f"Python executable not found for mvenv '{name}' at '{rec.python_path}'.")
+            raise FileNotFoundError(
+                f"Python executable not found for mvenv '{name}' at '{rec.python_path}'."
+            )
 
         is_win = platform.system().lower() == "windows"
         scripts_dir = venv_dir / ("Scripts" if is_win else "bin")
@@ -358,11 +412,17 @@ class MvenvManager:
             prog_lower = prog.lower()
             if prog_lower in ("python", "python3", "python.exe", "python3.exe"):
                 resolved_prog = str(py_exe)
-            elif prog_lower in ("pip", "pip3", "pip.exe") and rec.pip_path and Path(rec.pip_path).exists():
+            elif (
+                prog_lower in ("pip", "pip3", "pip.exe")
+                and rec.pip_path
+                and Path(rec.pip_path).exists()
+            ):
                 resolved_prog = str(rec.pip_path)
             else:
                 resolved_prog = prog
-                candidate_names = [prog, f"{prog}.exe", f"{prog}.cmd", f"{prog}.bat"] if is_win else [prog]
+                candidate_names = (
+                    [prog, f"{prog}.exe", f"{prog}.cmd", f"{prog}.bat"] if is_win else [prog]
+                )
                 for cname in candidate_names:
                     cand = scripts_dir / cname
                     if cand.exists() and cand.is_file():
@@ -383,7 +443,9 @@ class MvenvManager:
                 path_additions.append(str(d))
         if path_additions:
             existing_path = env.get("PATH", "")
-            env["PATH"] = os.pathsep.join(path_additions + ([existing_path] if existing_path else []))
+            env["PATH"] = os.pathsep.join(
+                path_additions + ([existing_path] if existing_path else [])
+            )
 
         if extra_env:
             for k, v in extra_env.items():
@@ -395,7 +457,7 @@ class MvenvManager:
             env=env,
             capture_output=True,
             text=True,
-            timeout=timeout
+            timeout=timeout,
         )
 
         return {
@@ -405,7 +467,7 @@ class MvenvManager:
             "stdout": res.stdout,
             "stderr": res.stderr,
             "python_path": str(py_exe),
-            "venv_path": str(venv_dir)
+            "venv_path": str(venv_dir),
         }
 
     def _discovery_cache(self):
@@ -420,9 +482,7 @@ class MvenvManager:
         return None
 
     def _discover_best_interpreter(
-        self,
-        adapter: str = "all",
-        python_spec: Optional[str] = None
+        self, adapter: str = "all", python_spec: Optional[str] = None
     ) -> DiscoveredEnvironment:
         """
         Discovers the best host interpreter using AuraSeed's capability-aware
@@ -434,7 +494,9 @@ class MvenvManager:
 
         if python_spec:
             env_list = list(
-                manager.run_discovery(probe_capabilities=True, use_cache=True, cache=active_cache).values()
+                manager.run_discovery(
+                    probe_capabilities=True, use_cache=True, cache=active_cache
+                ).values()
             )
             if not env_list:
                 if norm_adapter != "all":
@@ -454,10 +516,16 @@ class MvenvManager:
             return best
 
         if norm_adapter != "all":
-            env_list = self.discover_interpreters(adapter=norm_adapter, probe_capabilities=True, use_cache=True)
+            env_list = self.discover_interpreters(
+                adapter=norm_adapter, probe_capabilities=True, use_cache=True
+            )
             if not env_list:
                 raise ValueError(f"No Python interpreters discovered for adapter '{adapter}'.")
-            return CapabilityScoreStrategy().select(env_list) or LatestVersionStrategy().select(env_list) or env_list[0]
+            return (
+                CapabilityScoreStrategy().select(env_list)
+                or LatestVersionStrategy().select(env_list)
+                or env_list[0]
+            )
 
         return self._current_python_env()
 
@@ -484,13 +552,21 @@ class MvenvManager:
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         # 1. Resolve base interpreter
-        if req.base_python and Path(req.base_python).exists():
-            base_exe = Path(req.base_python).resolve()
-            ver_cmd = [str(base_exe), "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"]
+        if req.base_python:
+            base_candidate = Path(req.base_python)
+            if not base_candidate.exists():
+                raise FileNotFoundError(f"Base Python executable not found: {req.base_python}")
+            base_exe = base_candidate.resolve()
+            ver_cmd = [
+                str(base_exe),
+                "-c",
+                "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
+            ]
             try:
                 ver_res = subprocess.run(ver_cmd, capture_output=True, text=True, timeout=10)
                 ver_str = ver_res.stdout.strip() or "3.x"
-            except Exception:
+            except (OSError, subprocess.SubprocessError) as exc:
+                _LOG.warning("Failed to query version from %s: %s", base_exe, exc)
                 ver_str = "3.x"
 
             target_env = DiscoveredEnvironment(
@@ -499,12 +575,12 @@ class MvenvManager:
                 executable=base_exe,
                 version=ver_str,
                 source_type="custom_path",
-                site_packages=[]
+                site_packages=[],
             )
         else:
             target_env = self._discover_best_interpreter(
                 adapter=getattr(req, "adapter", "all") or "all",
-                python_spec=getattr(req, "python_spec", None)
+                python_spec=getattr(req, "python_spec", None),
             )
 
         # 2. Seed venv scaffold
@@ -512,13 +588,18 @@ class MvenvManager:
         seeder.create_venv(target_env, dest_dir)
 
         # 3. Sovereign isolation (if requested)
+        actual_sovereign = False
         if req.sovereign:
             try:
                 isolation = HostIsolationEngine()
                 isolation.isolate(target_env, dest_dir)
-            except Exception:
-                # If isolation throws on unusual distribution, continue with scaffold
-                pass
+                actual_sovereign = True
+            except Exception as exc:
+                _LOG.warning(
+                    "Host isolation failed for '%s', continuing with standard scaffold: %s",
+                    safe_name,
+                    exc,
+                )
 
         # 4. Resolve python and pip in newly created environment
         python_exe = MvenvCatalog._find_python_exe(dest_dir)
@@ -529,11 +610,14 @@ class MvenvManager:
         pip_exe = MvenvCatalog._find_pip_exe(dest_dir)
         if not pip_exe or not pip_exe.exists():
             try:
-                subprocess.run([str(python_exe), "-m", "ensurepip", "--default-pip"],
-                               capture_output=True, timeout=60)
+                subprocess.run(
+                    [str(python_exe), "-m", "ensurepip", "--default-pip"],
+                    capture_output=True,
+                    timeout=60,
+                )
                 pip_exe = MvenvCatalog._find_pip_exe(dest_dir)
-            except Exception:
-                pass
+            except (OSError, subprocess.SubprocessError) as exc:
+                _LOG.warning("ensurepip failed for '%s': %s", safe_name, exc)
 
         # 5. Install packages if requested
         installed_packages: List[str] = []
@@ -541,7 +625,9 @@ class MvenvManager:
             self._run_pip_install(python_exe, pip_exe, req.packages)
             installed_packages.extend(req.packages)
 
-        if req.requirements_file and os.path.exists(req.requirements_file):
+        if req.requirements_file:
+            if not os.path.exists(req.requirements_file):
+                raise FileNotFoundError(f"Requirements file not found: {req.requirements_file}")
             self._run_pip_requirements(python_exe, pip_exe, req.requirements_file)
 
         # Gathers installed packages
@@ -553,8 +639,8 @@ class MvenvManager:
         # Generate convenient OS launchers (auraseed-run.cmd / auraseed-run.sh)
         try:
             generate_launchers(dest_dir)
-        except Exception:
-            pass
+        except OSError as exc:
+            _LOG.warning("Failed to generate OS launchers for '%s': %s", safe_name, exc)
 
         # Determine exact Python version
         py_version = self._query_python_version(python_exe) or target_env.version
@@ -571,14 +657,16 @@ class MvenvManager:
             updated_at=now_iso,
             packages=installed_packages,
             size_bytes=MvenvCatalog._calculate_dir_size(dest_dir),
-            is_sovereign=req.sovereign,
-            metadata=dict(req.tags or {})
+            is_sovereign=actual_sovereign,
+            metadata=dict(req.tags or {}),
         )
 
         self.catalog.save_record(record)
         return record
 
-    def install_packages(self, name: str, packages: List[str], upgrade: bool = False) -> MvenvRecord:
+    def install_packages(
+        self, name: str, packages: List[str], upgrade: bool = False
+    ) -> MvenvRecord:
         """
         Installs additional pip packages into a managed virtual environment.
         """
@@ -590,8 +678,19 @@ class MvenvManager:
         pip_exe = Path(rec.pip_path) if rec.pip_path else None
         self._run_pip_install(python_exe, pip_exe, packages, upgrade=upgrade)
 
-        updated_pkgs = list(set(rec.packages + packages))
-        rec.packages = updated_pkgs
+        actual_packages = self._query_installed_packages(python_exe)
+        merged: List[str] = list(actual_packages)
+        seen_norm = {
+            re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower())
+            for p in merged
+            if p
+        }
+        for p in packages:
+            norm = re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower())
+            if norm not in seen_norm:
+                merged.append(p)
+                seen_norm.add(norm)
+        rec.packages = merged
         rec.updated_at = datetime.now(timezone.utc).isoformat()
         rec.size_bytes = MvenvCatalog._calculate_dir_size(Path(rec.path))
 
@@ -651,7 +750,7 @@ class MvenvManager:
         if env_dir.exists():
             shutil.rmtree(env_dir, ignore_errors=True)
 
-        self.catalog.remove_record(name)
+        self.catalog.remove_record(rec.name)
         return True
 
     def merge_venvs(
@@ -685,7 +784,7 @@ class MvenvManager:
                 name=target_name,
                 base_python=base_interp,
                 sovereign=any(r.is_sovereign for r in source_records),
-                force=False
+                force=False,
             )
             target_rec = self.create_venv(req)
 
@@ -693,7 +792,11 @@ class MvenvManager:
         target_python = Path(target_rec.python_path)
         target_pip = Path(target_rec.pip_path) if target_rec.pip_path else None
 
-        existing_pkgs = set(p.lower().split("==")[0].split(">=")[0].split("<=")[0] for p in target_rec.packages)
+        existing_pkgs = {
+            re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p.strip(), maxsplit=1)[0].lower())
+            for p in target_rec.packages
+            if p.strip()
+        }
         all_source_pkgs: List[str] = []
         for r in source_records:
             for p in r.packages:
@@ -702,9 +805,14 @@ class MvenvManager:
 
         to_install: List[str] = []
         for pkg_spec in all_source_pkgs:
-            base_name = pkg_spec.lower().split("==")[0].split(">=")[0].split("<=")[0]
-            if base_name not in existing_pkgs:
+            base_name = re.sub(
+                r"[-_.]+",
+                "-",
+                re.split(r"[<>=!~;\[\s]", pkg_spec.strip(), maxsplit=1)[0].lower(),
+            )
+            if base_name and base_name not in existing_pkgs:
                 to_install.append(pkg_spec)
+                existing_pkgs.add(base_name)
 
         if to_install:
             self._run_pip_install(target_python, target_pip, to_install)
@@ -717,13 +825,13 @@ class MvenvManager:
         # 3. Repoint installed applications via caller hook when supplied
         repointed_apps: List[str] = []
         if repoint_apps and repoint_callback is not None:
-            repointed_apps = list(repoint_callback(list(source_names), target_name) or [])
+            repointed_apps = list(repoint_callback(list(source_names), target_rec.name) or [])
 
         # 4. Calculate disk space to reclaim and prune sources
         reclaimed_bytes = 0
         deleted_sources: List[str] = []
         for r in source_records:
-            if r.name != target_name:
+            if r.name != target_rec.name:
                 reclaimed_bytes += r.size_bytes
                 if delete_sources:
                     self.delete_venv(r.name)
@@ -732,11 +840,11 @@ class MvenvManager:
         return {
             "success": True,
             "target": target_rec.to_dict(),
-            "merged_sources": [s for s in source_names if s != target_name],
+            "merged_sources": [r.name for r in source_records if r.name != target_rec.name],
             "deleted_sources": deleted_sources,
             "packages_installed": len(to_install),
             "repointed_apps": repointed_apps,
-            "reclaimed_bytes": reclaimed_bytes if delete_sources else 0
+            "reclaimed_bytes": reclaimed_bytes if delete_sources else 0,
         }
 
     def export_bundle(self, name: str, output_path: Optional[Path] = None) -> Path:
@@ -768,15 +876,29 @@ class MvenvManager:
             arch=platform.machine().lower(),
             packages=rec.packages,
             is_sovereign=rec.is_sovereign,
-            metadata=rec.metadata
+            metadata=rec.metadata,
         )
 
-        # Write manifest into venv before bundling
-        manifest_path = env_dir / "bundle.manifest.json"
-        manifest_path.write_text(json.dumps(meta.to_dict(), indent=2), encoding="utf-8")
+        manifest_bytes = json.dumps(meta.to_dict(), indent=2).encode("utf-8")
+        arc_root = rec.name
+        tmp_output = output_path.parent / f".tmp_{output_path.name}_{uuid.uuid4().hex[:8]}"
 
-        with tarfile.open(output_path, "w:gz") as tar:
-            tar.add(env_dir, arcname=name)
+        def _exclude_manifest(tarinfo: tarfile.TarInfo) -> Optional[tarfile.TarInfo]:
+            if tarinfo.name == f"{arc_root}/bundle.manifest.json":
+                return None
+            return tarinfo
+
+        try:
+            with tarfile.open(tmp_output, "w:gz") as tar:
+                tar.add(env_dir, arcname=arc_root, filter=_exclude_manifest)
+                m_info = tarfile.TarInfo(name=f"{arc_root}/bundle.manifest.json")
+                m_info.size = len(manifest_bytes)
+                m_info.mtime = int(datetime.now(timezone.utc).timestamp())
+                tar.addfile(m_info, io.BytesIO(manifest_bytes))
+            os.replace(tmp_output, output_path)
+        finally:
+            if tmp_output.exists():
+                tmp_output.unlink(missing_ok=True)
 
         # Compute SHA-256
         sha256 = hashlib.sha256()
@@ -811,8 +933,13 @@ class MvenvManager:
                 posix_parent = Path(posix_name).parent
                 target_path = Path(link_target)
                 if not target_path.is_absolute():
-                    resolved_link = (resolved_root / posix_parent / target_path).resolve()
-                    is_internal = (os.path.commonpath([str(resolved_root), str(resolved_link)]) == str(resolved_root))
+                    base_resolve = (
+                        resolved_root if member.islnk() else (resolved_root / posix_parent)
+                    )
+                    resolved_link = (base_resolve / target_path).resolve()
+                    is_internal = os.path.commonpath(
+                        [str(resolved_root), str(resolved_link)]
+                    ) == str(resolved_root)
                 else:
                     is_internal = False
 
@@ -820,16 +947,19 @@ class MvenvManager:
                     target_name = Path(link_target).name.lower()
                     member_basename = Path(posix_name).name.lower()
                     allowed_interpreter = (
-                        (member_basename.startswith("python") or member_basename.startswith("pypy")) and
-                        (target_name.startswith("python") or target_name.startswith("pypy"))
-                    )
+                        member_basename.startswith("python") or member_basename.startswith("pypy")
+                    ) and (target_name.startswith("python") or target_name.startswith("pypy"))
                     if not allowed_interpreter:
-                        raise ValueError(f"Unsafe external link target in archive member: {member.name!r} -> {link_target!r}")
+                        raise ValueError(
+                            f"Unsafe external link target in archive member: {member.name!r} -> {link_target!r}"
+                        )
             target_path = (resolved_root / posix_name).resolve()
             if os.path.commonpath([str(resolved_root), str(target_path)]) != str(resolved_root):
                 raise ValueError(f"Archive member escapes target root: {member.name!r}")
 
-    def import_bundle(self, bundle_path: Path, target_name: Optional[str] = None, force: bool = False) -> MvenvRecord:
+    def import_bundle(
+        self, bundle_path: Path, target_name: Optional[str] = None, force: bool = False
+    ) -> MvenvRecord:
         """
         Imports and unpackages an mvenv bundle into the local catalog.
         """
@@ -844,35 +974,72 @@ class MvenvManager:
                 sha256.update(chunk)
         bundle_hash = sha256.hexdigest()
 
-        temp_extract = self.root_path / f".tmp_extract_{os.getpid()}_{hashlib.sha256(bundle_path.name.encode()).hexdigest()[:8]}"
-        temp_extract.mkdir(parents=True, exist_ok=True)
+        temp_extract = self.root_path / f".tmp_extract_{os.getpid()}_{uuid.uuid4().hex[:12]}"
+        payload_dir = temp_extract / "payload"
+        payload_dir.mkdir(parents=True, exist_ok=True)
+        resolved_root = self.root_path.resolve()
 
         try:
             with tarfile.open(bundle_path, "r:gz") as tar:
                 members = tar.getmembers()
                 if not members:
                     raise ValueError("Empty tar bundle.")
-                self._validate_tar_members(members, temp_extract)
-                extracted_root_name = members[0].name.replace("\\", "/").split("/")[0]
+                self._validate_tar_members(members, payload_dir)
+
+                top_segments = {
+                    part
+                    for m in members
+                    for part in (
+                        [s for s in m.name.replace("\\", "/").split("/") if s and s != "."][:1]
+                    )
+                }
+                extracted_root_name = sorted(top_segments)[0] if len(top_segments) == 1 else ""
                 name = target_name or extracted_root_name
-                if not name or ".." in Path(name).parts or "/" in name or "\\" in name:
+                if (
+                    not name
+                    or name in {".", ".."}
+                    or "/" in name
+                    or "\\" in name
+                    or "\x00" in name
+                    or ".." in Path(name).parts
+                ):
                     raise ValueError(f"Invalid target mvenv name: {name!r}")
-                dest_dir = (self.root_path / name).resolve()
-                if os.path.commonpath([str(self.root_path.resolve()), str(dest_dir)]) != str(self.root_path.resolve()):
+                dest_dir = (resolved_root / name).resolve()
+                if dest_dir == resolved_root or os.path.commonpath(
+                    [str(resolved_root), str(dest_dir)]
+                ) != str(resolved_root):
                     raise ValueError(f"Target destination escapes mvenv root: {dest_dir}")
 
                 if dest_dir.exists():
                     if not force:
                         raise FileExistsError(f"Target mvenv directory already exists: {dest_dir}")
                     shutil.rmtree(dest_dir, ignore_errors=True)
+                    if dest_dir.exists():
+                        raise OSError(
+                            f"Could not remove existing mvenv directory (files may be locked): {dest_dir}"
+                        )
 
-                tar.extractall(path=temp_extract)
+                if hasattr(tarfile, "fully_trusted_filter"):
+                    tar.extraction_filter = tarfile.fully_trusted_filter
+                resolved_payload = payload_dir.resolve()
+                for member in members:
+                    rel_member = member.name.replace("\\", "/").lstrip("./")
+                    if rel_member:
+                        target_parent = (resolved_payload / rel_member).parent
+                        cur = resolved_payload
+                        for seg in target_parent.relative_to(resolved_payload).parts:
+                            cur = cur / seg
+                            if cur.is_symlink():
+                                raise ValueError(
+                                    f"Refusing to traverse symlink parent during extraction: {member.name!r}"
+                                )
+                    tar.extract(member, path=payload_dir)
 
-            extracted_item = temp_extract / extracted_root_name
-            if extracted_item.exists() and extracted_item.is_dir():
+            extracted_item = payload_dir / extracted_root_name if extracted_root_name else None
+            if extracted_item is not None and extracted_item.exists() and extracted_item.is_dir():
                 shutil.move(str(extracted_item), str(dest_dir))
             else:
-                shutil.move(str(temp_extract), str(dest_dir))
+                shutil.move(str(payload_dir), str(dest_dir))
         finally:
             if temp_extract.exists():
                 shutil.rmtree(temp_extract, ignore_errors=True)
@@ -896,7 +1063,7 @@ class MvenvManager:
             packages=self._query_installed_packages(python_exe) if python_exe else [],
             size_bytes=MvenvCatalog._calculate_dir_size(dest_dir),
             is_sovereign=True,
-            bundle_hash=bundle_hash
+            bundle_hash=bundle_hash,
         )
 
         self.catalog.save_record(rec)
@@ -916,8 +1083,12 @@ class MvenvManager:
             return {"valid": False, "error": f"Python executable missing at {py_exe}"}
 
         try:
-            res = subprocess.run([str(py_exe), "-c", "import sys; print(sys.version)"],
-                                 capture_output=True, text=True, timeout=10)
+            res = subprocess.run(
+                [str(py_exe), "-c", "import sys; print(sys.version)"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
             if res.returncode != 0:
                 return {"valid": False, "error": f"Python returned error: {res.stderr}"}
 
@@ -928,7 +1099,7 @@ class MvenvManager:
                 "python_version": res.stdout.strip(),
                 "is_sovereign": rec.is_sovereign,
                 "size_bytes": rec.size_bytes,
-                "package_count": len(rec.packages)
+                "package_count": len(rec.packages),
             }
         except Exception as e:
             return {"valid": False, "error": str(e)}
@@ -1033,7 +1204,9 @@ class MvenvManager:
         direct_url_file = dist_info_dir / "direct_url.json"
         if direct_url_file.is_file():
             try:
-                direct_data = json.loads(direct_url_file.read_text(encoding="utf-8", errors="replace"))
+                direct_data = json.loads(
+                    direct_url_file.read_text(encoding="utf-8", errors="replace")
+                )
                 if isinstance(direct_data, dict):
                     dir_info = direct_data.get("dir_info")
                     if isinstance(dir_info, dict) and bool(dir_info.get("editable", False)):
@@ -1089,7 +1262,9 @@ class MvenvManager:
         if not venv_dir.exists() or not venv_dir.is_dir():
             raise KeyError(f"Managed venv directory for '{name}' not found at '{venv_dir}'.")
 
-        py_exe = Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        py_exe = (
+            Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+        )
         py_version = (rec.python_version or "").strip()
         if not py_version or py_version.lower() == "unknown":
             py_version = self._read_pyvenv_cfg_version(venv_dir) or "unknown"
@@ -1142,7 +1317,9 @@ class MvenvManager:
         return prov.to_dict()
 
     @staticmethod
-    def _run_pip_install(python_exe: Path, pip_exe: Optional[Path], packages: List[str], upgrade: bool = False):
+    def _run_pip_install(
+        python_exe: Path, pip_exe: Optional[Path], packages: List[str], upgrade: bool = False
+    ):
         if not packages:
             return
         cmd = [str(python_exe), "-m", "pip", "install"]
@@ -1171,7 +1348,9 @@ class MvenvManager:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
             if res.returncode == 0:
                 lines = res.stdout.strip().splitlines()
-                return [line.strip() for line in lines if line.strip() and not line.startswith("-e")]
+                return [
+                    line.strip() for line in lines if line.strip() and not line.startswith("-e")
+                ]
         except Exception:
             pass
         return []
@@ -1181,7 +1360,11 @@ class MvenvManager:
         if not python_exe or not python_exe.exists():
             return None
         try:
-            cmd = [str(python_exe), "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"]
+            cmd = [
+                str(python_exe),
+                "-c",
+                "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
+            ]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
             if res.returncode == 0 and res.stdout.strip():
                 return res.stdout.strip()

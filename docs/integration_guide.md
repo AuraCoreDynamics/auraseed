@@ -16,8 +16,8 @@ Example CI/CD execution:
 # Clone the seed engine
 git clone https://github.com/AuraCoreDynamics/auraseed.git
 
-# Execute the native bootstrapper
-./auraseed/auraseed.sh --adapter arcpro --dest ~/.auraseed/venvs/arcpro-sovereign
+# Execute the native bootstrapper via the mvenv CLI
+./auraseed/auraseed.sh mvenv create arcpro-sovereign --adapter arcpro --dest ~/.auraseed/mvenvs/arcpro-sovereign
 ```
 
 ### Step 2: Interpreting the Registry

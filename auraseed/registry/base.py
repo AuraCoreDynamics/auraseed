@@ -1,9 +1,11 @@
 import abc
 
+
 class BaseOSRegistryAdapter(abc.ABC):
     """
     Abstract interface for OS-specific environment registration.
     """
+
     @abc.abstractmethod
     def register_environment(self, env_name: str, env_path: str) -> None:
         """
@@ -17,4 +19,3 @@ class BaseOSRegistryAdapter(abc.ABC):
         Unregisters the seeded environment from the host OS.
         """
         pass
-

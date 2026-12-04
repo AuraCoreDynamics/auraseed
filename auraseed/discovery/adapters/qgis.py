@@ -7,11 +7,13 @@ from auraseed.models import DiscoveredEnvironment
 from auraseed.discovery.base import BaseDiscoverer
 from auraseed.discovery.prober import iter_env_search_paths, sanitize_candidate_path
 
+
 class QgisDiscoverer(BaseDiscoverer):
     """
     Adapter for QGIS embedded Python environments.
     Probes standard paths, registry, and environment variables across Windows, macOS, and Linux.
     """
+
     def __init__(self, search_paths: Optional[List[Path]] = None):
         self.search_paths = [Path(p) for p in (search_paths or [])]
 
@@ -76,6 +78,7 @@ class QgisDiscoverer(BaseDiscoverer):
         # 3. Windows Registry (Uninstall & OSGeo4W)
         try:
             import winreg
+
             uninstall_paths = [
                 r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
                 r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -90,9 +93,13 @@ class QgisDiscoverer(BaseDiscoverer):
                                     subkey_name = winreg.EnumKey(key, i)
                                     with winreg.OpenKey(key, subkey_name) as subkey:
                                         try:
-                                            disp_name, _ = winreg.QueryValueEx(subkey, "DisplayName")
+                                            disp_name, _ = winreg.QueryValueEx(
+                                                subkey, "DisplayName"
+                                            )
                                             if "qgis" in str(disp_name).lower():
-                                                loc, _ = winreg.QueryValueEx(subkey, "InstallLocation")
+                                                loc, _ = winreg.QueryValueEx(
+                                                    subkey, "InstallLocation"
+                                                )
                                                 if loc and Path(loc).exists():
                                                     candidates.append(Path(loc))
                                         except OSError:
@@ -132,10 +139,15 @@ class QgisDiscoverer(BaseDiscoverer):
                     candidate_exe = item / "python.exe"
                     if candidate_exe.exists():
                         python_exe = candidate_exe
-                        # Extract version hint from directory name (e.g. Python312 -> 3.12.0)
-                        digits = "".join([c for c in item.name if c.isdigit()])
+                        # Extract version hint from directory name (e.g. Python312 or Python311-64 -> 3.12.0 / 3.11.0)
+                        clean_name = item.name.split("-", 1)[0]
+                        digits = "".join([c for c in clean_name if c.isdigit()])
                         if len(digits) >= 2:
-                            version_hint = f"3.{digits[1:]}.0" if digits.startswith("3") else f"{digits[0]}.{digits[1:]}.0"
+                            version_hint = (
+                                f"3.{digits[1:]}.0"
+                                if digits.startswith("3")
+                                else f"{digits[0]}.{digits[1:]}.0"
+                            )
                         break
 
         if not python_exe:
@@ -151,14 +163,18 @@ class QgisDiscoverer(BaseDiscoverer):
         version = version_hint
         try:
             res = subprocess.run(
-                [str(python_exe), "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')"],
+                [
+                    str(python_exe),
+                    "-c",
+                    "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}')",
+                ],
                 capture_output=True,
                 text=True,
-                timeout=5
+                timeout=5,
             )
             if res.returncode == 0 and res.stdout.strip():
                 version = res.stdout.strip()
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
 
         # Identify site-packages and QGIS module paths
@@ -237,7 +253,9 @@ class QgisDiscoverer(BaseDiscoverer):
 
         metadata = {
             "qgis_root": str(root.resolve()),
-            "parent_bin_dir": str((root / "bin").resolve()) if (root / "bin").exists() else str(py_parent.resolve()),
+            "parent_bin_dir": str((root / "bin").resolve())
+            if (root / "bin").exists()
+            else str(py_parent.resolve()),
             "bin_dirs": [str(b.resolve()) for b in bin_dirs],
             "target_modules": ["qgis", "PyQt5", "osgeo", "osgeo_utils"],
             "extra_paths": [str(p.resolve()) for p in extra_paths],
@@ -255,7 +273,7 @@ class QgisDiscoverer(BaseDiscoverer):
             version=version,
             source_type=self.source_type,
             site_packages=site_packages,
-            metadata=metadata
+            metadata=metadata,
         )
 
     def _discover_linux(self, seen_roots: Set[str]) -> Iterator[DiscoveredEnvironment]:
@@ -268,7 +286,14 @@ class QgisDiscoverer(BaseDiscoverer):
                 p / "python.exe",
             ]
             for sub in p.glob("apps/Python*"):
-                py_candidates.extend([sub / "python.exe", sub / "bin" / "python", sub / "bin" / "python3", sub / "python"])
+                py_candidates.extend(
+                    [
+                        sub / "python.exe",
+                        sub / "bin" / "python",
+                        sub / "bin" / "python3",
+                        sub / "python",
+                    ]
+                )
             for py_cand in py_candidates:
                 if py_cand.exists() and str(py_cand) not in seen_roots:
                     seen_roots.add(str(py_cand))
@@ -279,7 +304,7 @@ class QgisDiscoverer(BaseDiscoverer):
                         version="3.x",
                         source_type=self.source_type,
                         site_packages=[],
-                        metadata={"target_modules": ["qgis", "PyQt5"]}
+                        metadata={"target_modules": ["qgis", "PyQt5"]},
                     )
 
         qgis_bin = Path("/usr/bin/qgis")
@@ -293,8 +318,11 @@ class QgisDiscoverer(BaseDiscoverer):
                     executable=py_bin,
                     version="3.x",
                     source_type=self.source_type,
-                    site_packages=[Path("/usr/share/qgis/python"), Path("/usr/lib/python3/dist-packages")],
-                    metadata={"target_modules": ["qgis", "PyQt5"]}
+                    site_packages=[
+                        Path("/usr/share/qgis/python"),
+                        Path("/usr/lib/python3/dist-packages"),
+                    ],
+                    metadata={"target_modules": ["qgis", "PyQt5"]},
                 )
 
     def _discover_macos(self, seen_roots: Set[str]) -> Iterator[DiscoveredEnvironment]:
@@ -313,5 +341,5 @@ class QgisDiscoverer(BaseDiscoverer):
                         version="3.x",
                         source_type=self.source_type,
                         site_packages=[app / "Contents" / "Resources" / "python"],
-                        metadata={"target_modules": ["qgis", "PyQt5"]}
+                        metadata={"target_modules": ["qgis", "PyQt5"]},
                     )

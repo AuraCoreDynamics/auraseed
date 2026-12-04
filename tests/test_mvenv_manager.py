@@ -22,7 +22,7 @@ class TestMvenvManager(unittest.TestCase):
             name="unit-test-env",
             base_python=sys.executable,
             sovereign=False,  # faster test without full DLL copies
-            force=True
+            force=True,
         )
 
         record = self.manager.create_venv(req)
@@ -46,10 +46,7 @@ class TestMvenvManager(unittest.TestCase):
 
     def test_verify_venv(self):
         req = MvenvCreateRequest(
-            name="verify-env",
-            base_python=sys.executable,
-            sovereign=False,
-            force=True
+            name="verify-env", base_python=sys.executable, sovereign=False, force=True
         )
         self.manager.create_venv(req)
 
@@ -59,10 +56,7 @@ class TestMvenvManager(unittest.TestCase):
 
     def test_export_and_import_bundle(self):
         req = MvenvCreateRequest(
-            name="export-env",
-            base_python=sys.executable,
-            sovereign=False,
-            force=True
+            name="export-env", base_python=sys.executable, sovereign=False, force=True
         )
         self.manager.create_venv(req)
 
@@ -72,7 +66,9 @@ class TestMvenvManager(unittest.TestCase):
         self.assertTrue(bundle_file.name.endswith(".tar.gz"))
 
         # Import bundle under a new name
-        imported_rec = self.manager.import_bundle(bundle_file, target_name="imported-env", force=True)
+        imported_rec = self.manager.import_bundle(
+            bundle_file, target_name="imported-env", force=True
+        )
         self.assertEqual(imported_rec.name, "imported-env")
         self.assertTrue(Path(imported_rec.path).exists())
         self.assertTrue(Path(imported_rec.python_path).exists())
@@ -85,10 +81,7 @@ class TestMvenvManager(unittest.TestCase):
 
     def test_delete_venv(self):
         req = MvenvCreateRequest(
-            name="del-env",
-            base_python=sys.executable,
-            sovereign=False,
-            force=True
+            name="del-env", base_python=sys.executable, sovereign=False, force=True
         )
         rec = self.manager.create_venv(req)
         env_dir = Path(rec.path)
@@ -99,6 +92,26 @@ class TestMvenvManager(unittest.TestCase):
         self.assertTrue(success)
         self.assertFalse(env_dir.exists())
         self.assertIsNone(self.manager.get_venv("del-env"))
+
+    def test_import_bundle_rejects_dot_and_traversal_target_names(self):
+        req = MvenvCreateRequest(
+            name="valid.env",
+            base_python=sys.executable,
+            sovereign=False,
+            force=True,
+        )
+        rec = self.manager.create_venv(req)
+        self.assertEqual(rec.name, "valid_env")
+        # Lookup via either sanitized or original name works symmetrically
+        self.assertIsNotNone(self.manager.get_venv("valid.env"))
+        self.assertIsNone(self.manager.catalog.get_record(".."))
+
+        bundle_file = self.manager.export_bundle("valid_env")
+        for bad_target in (".", "..", "../escape", "sub/dir"):
+            with self.assertRaises(ValueError):
+                self.manager.import_bundle(bundle_file, target_name=bad_target, force=True)
+        # Ensure mvenv root directory and existing env still intact
+        self.assertTrue(Path(rec.path).exists())
 
 
 if __name__ == "__main__":

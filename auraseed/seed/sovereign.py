@@ -4,11 +4,13 @@ import subprocess
 from pathlib import Path
 from auraseed.models import DiscoveredEnvironment
 
+
 class SovereignVenvEngine:
     """
     Builds a virtual environment structure using low-level target interpreter
     subprocess calls or resilient fallback scaffold for embedded/conda distributions.
     """
+
     def create_venv(self, target_env: DiscoveredEnvironment, destination_path: Path) -> None:
         """
         Executes standard venv creation or constructs environment scaffold.
@@ -21,7 +23,13 @@ class SovereignVenvEngine:
 
         is_win = platform.system().lower() == "windows"
         scripts_dir = destination_path / "Scripts" if is_win else destination_path / "bin"
-        lib_dir = destination_path / "Lib" / "site-packages" if is_win else destination_path / "lib" / "python3" / "site-packages"
+        ver_parts = [p for p in str(target_env.version or "").split(".") if p.isdigit()]
+        py_lib_name = f"python{ver_parts[0]}.{ver_parts[1]}" if len(ver_parts) >= 2 else "python3"
+        lib_dir = (
+            destination_path / "Lib" / "site-packages"
+            if is_win
+            else destination_path / "lib" / py_lib_name / "site-packages"
+        )
 
         # Try standard python -m venv first
         venv_created = False
@@ -32,12 +40,12 @@ class SovereignVenvEngine:
                 "venv",
                 "--system-site-packages",
                 "--without-pip",
-                str(destination_path)
+                str(destination_path),
             ]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
             if res.returncode == 0:
                 venv_created = True
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             venv_created = False
 
         if not venv_created:
@@ -49,6 +57,9 @@ class SovereignVenvEngine:
             target_exe_dest = scripts_dir / target_env.executable.name
             if not target_exe_dest.exists():
                 shutil.copy2(target_env.executable, target_exe_dest)
+            alias_exe = scripts_dir / ("python.exe" if is_win else "python")
+            if not alias_exe.exists():
+                shutil.copy2(target_env.executable, alias_exe)
 
             # Write basic pyvenv.cfg
             cfg_path = destination_path / "pyvenv.cfg"

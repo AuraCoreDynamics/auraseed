@@ -13,6 +13,7 @@ class GridContext:
     """
     Context indicating that AuraSeed is operating within an AuraGrid node.
     """
+
     is_on_grid: bool
     node_id: Optional[str] = None
     management_port: Optional[int] = None
@@ -44,7 +45,7 @@ def detect_grid() -> Optional[GridContext]:
             proxy_port=int(proxy_port) if proxy_port and proxy_port.isdigit() else 8088,
             cell_id=cell_id or "default-cell",
             mvenv_root=mvenv_root,
-            config_source="environment_variables"
+            config_source="environment_variables",
         )
 
     # 2. Check nearby appsettings.json
@@ -52,7 +53,7 @@ def detect_grid() -> Optional[GridContext]:
         Path.cwd() / "appsettings.json",
         Path.cwd() / "config" / "appsettings.json",
         Path.cwd().parent / "config" / "appsettings.json",
-        Path.home() / ".auragrid" / "config" / "appsettings.json"
+        Path.home() / ".auragrid" / "config" / "appsettings.json",
     ]
 
     for candidate in candidates:
@@ -79,7 +80,7 @@ def detect_grid() -> Optional[GridContext]:
                         proxy_port=ag.get("ServiceProxy", {}).get("ProxyPort", 8088),
                         cell_id=ag.get("Region", {}).get("CellId", "default-cell"),
                         mvenv_root=py.get("MvenvRootPath"),
-                        config_source=str(candidate)
+                        config_source=str(candidate),
                     )
             except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 _LOG.debug("Skipping unreadable appsettings candidate %s: %s", candidate, exc)

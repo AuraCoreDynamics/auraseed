@@ -4,6 +4,7 @@ Bridges MCP JSON-RPC 2.0 tool calls to the AuraSeed CLI (--json),
 which orchestrates the AuraSeed Python API (MCP -> CLI -> Python).
 Zero external runtime dependencies (Python standard library only).
 """
+
 import json
 import os
 import subprocess
@@ -30,9 +31,7 @@ class AuraSeedMcpServer:
     """
 
     def __init__(
-        self,
-        manager: Optional[MvenvManager] = None,
-        python_executable: Optional[str] = None
+        self, manager: Optional[MvenvManager] = None, python_executable: Optional[str] = None
     ) -> None:
         self.manager = manager
         self.default_root: Optional[str] = str(manager.root_path) if manager else None
@@ -58,29 +57,47 @@ class AuraSeedMcpServer:
                                 "Discovery adapter filter: all, windows_registry, linux_system, "
                                 "macos_system, toolchains, embedded_apps, arcpro, qgis."
                             ),
-                            "default": "all"
+                            "default": "all",
                         },
                         "interpreters_only": {
                             "type": "boolean",
                             "description": "If true, only scan host base interpreters.",
-                            "default": False
+                            "default": False,
                         },
                         "mvenvs_only": {
                             "type": "boolean",
                             "description": "If true, only scan managed virtual environments.",
-                            "default": False
+                            "default": False,
                         },
                         "include_registry": {
                             "type": "boolean",
                             "description": "Whether to scan global AuraSeed OS registry manifests and default folders.",
-                            "default": True
+                            "default": True,
+                        },
+                        "probe": {
+                            "type": "boolean",
+                            "description": "Whether to probe interpreter capabilities and imports.",
+                            "default": False,
+                        },
+                        "no_cache": {
+                            "type": "boolean",
+                            "description": "Bypass cached probe results.",
+                            "default": False,
+                        },
+                        "require_module": {
+                            "type": "string",
+                            "description": "Filter/prefer interpreters that import this Python module.",
+                        },
+                        "require_package": {
+                            "type": "string",
+                            "description": "Filter/prefer interpreters that have this installed distribution.",
                         },
                         "root": {
                             "type": "string",
-                            "description": "Optional custom mvenv catalog root directory."
-                        }
-                    }
-                }
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
+                    },
+                },
             },
             {
                 "name": "list_mvenvs",
@@ -90,10 +107,10 @@ class AuraSeedMcpServer:
                     "properties": {
                         "root": {
                             "type": "string",
-                            "description": "Optional custom mvenv catalog root directory."
+                            "description": "Optional custom mvenv catalog root directory.",
                         }
-                    }
-                }
+                    },
+                },
             },
             {
                 "name": "get_mvenv_info",
@@ -102,10 +119,13 @@ class AuraSeedMcpServer:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name of the mvenv."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "get_mvenv_activation",
@@ -118,12 +138,15 @@ class AuraSeedMcpServer:
                             "type": "string",
                             "enum": ["powershell", "cmd", "bash", "all"],
                             "default": "all",
-                            "description": "Target shell hint."
+                            "description": "Target shell hint.",
                         },
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "create_mvenv",
@@ -135,22 +158,49 @@ class AuraSeedMcpServer:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name for the new mvenv."},
-                        "base_python": {"type": "string", "description": "Explicit path to a base Python executable."},
-                        "python_spec": {"type": "string", "description": "Version constraint for interpreter discovery (e.g. '>=3.11', '==3.12.*')."},
-                        "adapter": {"type": "string", "default": "all", "description": "Discovery adapter to use when base_python is omitted."},
+                        "base_python": {
+                            "type": "string",
+                            "description": "Explicit path to a base Python executable.",
+                        },
+                        "python_spec": {
+                            "type": "string",
+                            "description": "Version constraint for interpreter discovery (e.g. '>=3.11', '==3.12.*').",
+                        },
+                        "adapter": {
+                            "type": "string",
+                            "default": "all",
+                            "description": "Discovery adapter to use when base_python is omitted.",
+                        },
                         "packages": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Pip packages to install into the new mvenv."
+                            "description": "Pip packages to install into the new mvenv.",
                         },
-                        "requirements_file": {"type": "string", "description": "Path to a requirements.txt file."},
-                        "sovereign": {"type": "boolean", "default": True, "description": "Enable operational sovereignty host isolation."},
-                        "force": {"type": "boolean", "default": False, "description": "Overwrite existing directory if present."},
-                        "target_dir": {"type": "string", "description": "Explicit destination directory outside the default root."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "requirements_file": {
+                            "type": "string",
+                            "description": "Path to a requirements.txt file.",
+                        },
+                        "sovereign": {
+                            "type": "boolean",
+                            "default": True,
+                            "description": "Enable operational sovereignty host isolation.",
+                        },
+                        "force": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Overwrite existing directory if present.",
+                        },
+                        "target_dir": {
+                            "type": "string",
+                            "description": "Explicit destination directory outside the default root.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "run_in_mvenv",
@@ -165,19 +215,29 @@ class AuraSeedMcpServer:
                         "python_args": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Arguments passed directly to the mvenv's Python executable (e.g. ['-c', 'print(1)'])."
+                            "description": "Arguments passed directly to the mvenv's Python executable (e.g. ['-c', 'print(1)']).",
                         },
                         "command": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Full command argv list to run inside the mvenv (e.g. ['pytest', '-q'])."
+                            "description": "Full command argv list to run inside the mvenv (e.g. ['pytest', '-q']).",
                         },
-                        "cwd": {"type": "string", "description": "Working directory for execution."},
-                        "timeout": {"type": "integer", "default": 300, "description": "Execution timeout in seconds."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "cwd": {
+                            "type": "string",
+                            "description": "Working directory for execution.",
+                        },
+                        "timeout": {
+                            "type": "integer",
+                            "default": 300,
+                            "description": "Execution timeout in seconds.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "install_mvenv_packages",
@@ -189,14 +249,24 @@ class AuraSeedMcpServer:
                         "packages": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Package names or specifiers to install."
+                            "description": "Package names or specifiers to install.",
                         },
-                        "requirements_file": {"type": "string", "description": "Path to requirements.txt."},
-                        "upgrade": {"type": "boolean", "default": False, "description": "Pass --upgrade to pip."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "requirements_file": {
+                            "type": "string",
+                            "description": "Path to requirements.txt.",
+                        },
+                        "upgrade": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Pass --upgrade to pip.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "verify_mvenv",
@@ -205,10 +275,13 @@ class AuraSeedMcpServer:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name or path of the mvenv."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "get_mvenv_provenance",
@@ -220,10 +293,13 @@ class AuraSeedMcpServer:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name or path of the mvenv."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
+                    "required": ["name"],
+                },
             },
             {
                 "name": "merge_mvenvs",
@@ -234,15 +310,26 @@ class AuraSeedMcpServer:
                         "sources": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "List of source mvenv names to merge."
+                            "description": "List of source mvenv names to merge.",
                         },
                         "target": {"type": "string", "description": "Target merged mvenv name."},
-                        "delete_sources": {"type": "boolean", "default": False, "description": "Delete source mvenvs to reclaim disk space."},
-                        "repoint_apps": {"type": "boolean", "default": True, "description": "Repoint installed apps bound to sources onto target."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "delete_sources": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Delete source mvenvs to reclaim disk space.",
+                        },
+                        "repoint_apps": {
+                            "type": "boolean",
+                            "default": True,
+                            "description": "Repoint installed apps bound to sources onto target.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["sources", "target"]
-                }
+                    "required": ["sources", "target"],
+                },
             },
             {
                 "name": "delete_mvenv",
@@ -251,11 +338,14 @@ class AuraSeedMcpServer:
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Name of the mvenv."},
-                        "root": {"type": "string", "description": "Optional custom mvenv catalog root directory."}
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
                     },
-                    "required": ["name"]
-                }
-            }
+                    "required": ["name"],
+                },
+            },
         ]
 
     def list_tools(self) -> List[Dict[str, Any]]:
@@ -272,13 +362,7 @@ class AuraSeedMcpServer:
         else:
             env["PYTHONPATH"] = self.repo_root
 
-        proc = subprocess.run(
-            cmd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout
-        )
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
 
         parsed_json: Optional[Any] = None
         stdout_stripped = (proc.stdout or "").strip()
@@ -293,13 +377,15 @@ class AuraSeedMcpServer:
             "stdout": proc.stdout,
             "stderr": proc.stderr,
             "json": parsed_json,
-            "cli_command": cmd
+            "cli_command": cmd,
         }
 
     def _effective_root(self, args: Dict[str, Any]) -> Optional[str]:
         return args.get("root") or self.default_root
 
-    def _build_cli_args_for_tool(self, tool_name: str, args: Dict[str, Any]) -> tuple[List[str], int]:
+    def _build_cli_args_for_tool(
+        self, tool_name: str, args: Dict[str, Any]
+    ) -> tuple[List[str], int]:
         root = self._effective_root(args)
         timeout = int(args.get("timeout") or 300)
 
@@ -311,6 +397,14 @@ class AuraSeedMcpServer:
                 cli.append("--mvenvs-only")
             if args.get("include_registry") is False:
                 cli.append("--no-registry")
+            if args.get("probe"):
+                cli.append("--probe")
+            if args.get("no_cache"):
+                cli.append("--no-cache")
+            if args.get("require_module"):
+                cli.extend(["--require-module", str(args["require_module"])])
+            if args.get("require_package"):
+                cli.extend(["--require-package", str(args["require_package"])])
             if root:
                 cli.extend(["--root", str(root)])
             cli.append("--json")
@@ -335,7 +429,14 @@ class AuraSeedMcpServer:
             name = args.get("name")
             if not name:
                 raise ValueError("Missing required argument 'name'.")
-            cli = ["mvenv", "activate", str(name), "--shell", str(args.get("shell") or "all"), "--json"]
+            cli = [
+                "mvenv",
+                "activate",
+                str(name),
+                "--shell",
+                str(args.get("shell") or "all"),
+                "--json",
+            ]
             if root:
                 cli.extend(["--root", str(root)])
             return cli, timeout
@@ -353,6 +454,12 @@ class AuraSeedMcpServer:
                 cli.extend(["--adapter", str(args["adapter"])])
             packages = args.get("packages") or []
             if packages:
+                if not isinstance(packages, list) or any(
+                    str(p).strip().startswith("-") for p in packages
+                ):
+                    raise ValueError(
+                        "Package specifiers must be a list without leading '-' pip flags."
+                    )
                 cli.append("--packages")
                 cli.extend([str(p) for p in packages])
             if args.get("requirements_file"):
@@ -400,6 +507,13 @@ class AuraSeedMcpServer:
                 raise ValueError("Missing required argument 'name'.")
             cli = ["mvenv", "install", str(name)]
             packages = args.get("packages") or []
+            if packages:
+                if not isinstance(packages, list) or any(
+                    str(p).strip().startswith("-") for p in packages
+                ):
+                    raise ValueError(
+                        "Package specifiers must be a list without leading '-' pip flags."
+                    )
             cli.extend([str(p) for p in packages])
             if args.get("requirements_file"):
                 cli.extend(["-r", str(args["requirements_file"])])
@@ -433,7 +547,9 @@ class AuraSeedMcpServer:
             target = args.get("target")
             if not sources or not target:
                 raise ValueError("Both 'sources' and 'target' are required.")
-            cli = ["mvenv", "merge"] + [str(s) for s in sources] + ["--target", str(target), "--json"]
+            cli = (
+                ["mvenv", "merge"] + [str(s) for s in sources] + ["--target", str(target), "--json"]
+            )
             if args.get("delete_sources"):
                 cli.append("--delete-sources")
             if args.get("repoint_apps") is False:
@@ -453,38 +569,39 @@ class AuraSeedMcpServer:
 
         raise KeyError(f"Unknown MCP tool: {tool_name}")
 
-    def call_tool(self, tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def call_tool(
+        self, tool_name: str, arguments: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        if arguments is not None and not isinstance(arguments, dict):
+            return {
+                "content": [{"type": "text", "text": "Tool arguments must be a JSON object."}],
+                "isError": True,
+            }
         args = dict(arguments or {})
         try:
             cli_args, timeout = self._build_cli_args_for_tool(tool_name, args)
-        except KeyError as e:
+        except (KeyError, ValueError, TypeError) as e:
             return {
                 "content": [{"type": "text", "text": str(e)}],
-                "isError": True
-            }
-        except ValueError as e:
-            return {
-                "content": [{"type": "text", "text": str(e)}],
-                "isError": True
+                "isError": True,
             }
 
         try:
             res = self._run_cli(cli_args, timeout=timeout)
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError) as e:
             return {
                 "content": [{"type": "text", "text": f"CLI execution error: {e}"}],
-                "isError": True
+                "isError": True,
             }
 
         if res["json"] is not None:
             text_out = json.dumps(res["json"], indent=2)
         else:
-            text_out = (res["stderr"] or res["stdout"] or f"Command exited with code {res['returncode']}").strip()
+            text_out = (
+                res["stderr"] or res["stdout"] or f"Command exited with code {res['returncode']}"
+            ).strip()
 
-        return {
-            "content": [{"type": "text", "text": text_out}],
-            "isError": res["returncode"] != 0
-        }
+        return {"content": [{"type": "text", "text": text_out}], "isError": res["returncode"] != 0}
 
     def handle_message(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
@@ -495,7 +612,7 @@ class AuraSeedMcpServer:
             return {
                 "jsonrpc": "2.0",
                 "id": None,
-                "error": {"code": -32600, "message": "Invalid Request: expected JSON object"}
+                "error": {"code": -32600, "message": "Invalid Request: expected JSON object"},
             }
 
         has_id = "id" in message and message["id"] is not None
@@ -509,7 +626,7 @@ class AuraSeedMcpServer:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "error": {"code": -32600, "message": "Invalid Request: missing method"}
+                "error": {"code": -32600, "message": "Invalid Request: missing method"},
             }
 
         # Notifications (no id) produce no JSON-RPC response
@@ -518,57 +635,42 @@ class AuraSeedMcpServer:
 
         if method == "initialize":
             client_version = params.get("protocolVersion") if isinstance(params, dict) else None
-            negotiated = client_version if client_version in SUPPORTED_PROTOCOL_VERSIONS else "2024-11-05"
+            negotiated = (
+                client_version if client_version in SUPPORTED_PROTOCOL_VERSIONS else "2024-11-05"
+            )
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
                     "protocolVersion": negotiated,
-                    "capabilities": {
-                        "tools": {"listChanged": False}
-                    },
-                    "serverInfo": {
-                        "name": "auraseed",
-                        "version": __version__
-                    }
-                }
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "auraseed", "version": __version__},
+                },
             }
 
         if method == "ping":
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if method == "tools/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"tools": self.list_tools()}
-            }
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self.list_tools()}}
 
         if method == "tools/call":
             if not isinstance(params, dict) or not params.get("name"):
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
-                    "error": {"code": -32602, "message": "Invalid params: 'name' is required"}
+                    "error": {"code": -32602, "message": "Invalid params: 'name' is required"},
                 }
             result = self.call_tool(str(params["name"]), params.get("arguments"))
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": result
-            }
+            return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
         return {
             "jsonrpc": "2.0",
             "id": req_id,
-            "error": {"code": -32601, "message": f"Method not found: {method}"}
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
         }
 
-    def run_stdio(
-        self,
-        stdin: Optional[TextIO] = None,
-        stdout: Optional[TextIO] = None
-    ) -> None:
+    def run_stdio(self, stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> None:
         """
         Runs the MCP stdio transport loop (newline-delimited JSON-RPC 2.0).
         All protocol frames go to stdout; stdout is never polluted with non-JSON logs.
@@ -590,7 +692,7 @@ class AuraSeedMcpServer:
                 err_resp = {
                     "jsonrpc": "2.0",
                     "id": None,
-                    "error": {"code": -32700, "message": f"Parse error: {e}"}
+                    "error": {"code": -32700, "message": f"Parse error: {e}"},
                 }
                 out_stream.write(json.dumps(err_resp) + "\n")
                 out_stream.flush()

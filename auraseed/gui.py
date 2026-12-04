@@ -2,6 +2,7 @@
 AuraSeed Sovereign Runtime & MVenv Manager - Composable Tkinter UI.
 Zero external runtime dependencies (Python standard library only).
 """
+
 import logging
 import sys
 import threading
@@ -14,6 +15,7 @@ from auraseed.mvenv.models import MvenvCreateRequest
 try:
     import tkinter as tk
     from tkinter import messagebox, simpledialog, ttk
+
     HAS_TK = True
 except (ImportError, ModuleNotFoundError):
     HAS_TK = False
@@ -72,10 +74,18 @@ class MvenvManagerPanel(_FrameBase):
         top_bar = ttk.Frame(self)
         top_bar.pack(fill=tk.X, pady=(0, 8))
 
-        ttk.Button(top_bar, text="Refresh", command=self.refresh_mvenvs).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(top_bar, text="Create MVenv...", command=self._create_new_mvenv_dialog).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(top_bar, text="Verify Environment", command=self._verify_selected_mvenv).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(top_bar, text="Delete MVenv", command=self._delete_selected_mvenv).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(top_bar, text="Refresh", command=self.refresh_mvenvs).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+        ttk.Button(top_bar, text="Create MVenv...", command=self._create_new_mvenv_dialog).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+        ttk.Button(top_bar, text="Verify Environment", command=self._verify_selected_mvenv).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+        ttk.Button(top_bar, text="Delete MVenv", command=self._delete_selected_mvenv).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
         ttk.Button(
             top_bar,
             text="Merge MVenvs (Reclaim Disk Space)...",
@@ -89,7 +99,9 @@ class MvenvManagerPanel(_FrameBase):
         paned.add(tree_frame, weight=3)
 
         cols = ("name", "py_ver", "size", "sovereign", "pkgs")
-        self.mvenv_tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="browse")
+        self.mvenv_tree = ttk.Treeview(
+            tree_frame, columns=cols, show="headings", selectmode="browse"
+        )
         self.mvenv_tree.heading("name", text="MVenv Name")
         self.mvenv_tree.heading("py_ver", text="Python")
         self.mvenv_tree.heading("size", text="Disk Size")
@@ -146,7 +158,9 @@ class MvenvManagerPanel(_FrameBase):
 
     def _create_new_mvenv_dialog(self) -> None:
         parent_win = self.winfo_toplevel()
-        name = simpledialog.askstring("New MVenv", "Enter name for new managed virtual environment:", parent=parent_win)
+        name = simpledialog.askstring(
+            "New MVenv", "Enter name for new managed virtual environment:", parent=parent_win
+        )
         if not name or not name.strip():
             return
 
@@ -163,7 +177,9 @@ class MvenvManagerPanel(_FrameBase):
             except Exception as e:
                 self._emit_status(f"Failed to create mvenv: {e}", 0)
                 err_msg = str(e)
-                self._safe_after(0, lambda: messagebox.showerror("Creation Error", err_msg, parent=parent_win))
+                self._safe_after(
+                    0, lambda: messagebox.showerror("Creation Error", err_msg, parent=parent_win)
+                )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -193,7 +209,9 @@ class MvenvManagerPanel(_FrameBase):
             return
         name = sel[0]
         parent_win = self.winfo_toplevel()
-        if messagebox.askyesno("Delete MVenv", f"Are you sure you want to delete mvenv '{name}'?", parent=parent_win):
+        if messagebox.askyesno(
+            "Delete MVenv", f"Are you sure you want to delete mvenv '{name}'?", parent=parent_win
+        ):
             self.mvenv_mgr.delete_venv(name)
             self.refresh_mvenvs()
             self._notify_changed()
@@ -229,7 +247,9 @@ class MvenvManagerPanel(_FrameBase):
         list_frame = ttk.Frame(f)
         list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
 
-        mvenv_listbox = tk.Listbox(list_frame, selectmode=tk.MULTIPLE, font=("Segoe UI", 9), height=7)
+        mvenv_listbox = tk.Listbox(
+            list_frame, selectmode=tk.MULTIPLE, font=("Segoe UI", 9), height=7
+        )
         scroll = ttk.Scrollbar(list_frame, command=mvenv_listbox.yview)
         mvenv_listbox.configure(yscrollcommand=scroll.set)
         mvenv_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -265,13 +285,19 @@ class MvenvManagerPanel(_FrameBase):
         def execute_merge() -> None:
             indices = mvenv_listbox.curselection()
             if len(indices) < 2:
-                messagebox.showerror("Selection Error", "Please select at least 2 source environments to merge.", parent=diag)
+                messagebox.showerror(
+                    "Selection Error",
+                    "Please select at least 2 source environments to merge.",
+                    parent=diag,
+                )
                 return
 
             sources = [venvs[i].name for i in indices]
             target_name = target_name_var.get().strip()
             if not target_name:
-                messagebox.showerror("Input Error", "Please specify a target MVenv name.", parent=diag)
+                messagebox.showerror(
+                    "Input Error", "Please specify a target MVenv name.", parent=diag
+                )
                 return
 
             delete_sources = delete_sources_var.get()
@@ -301,17 +327,26 @@ class MvenvManagerPanel(_FrameBase):
                     self._emit_status(f"Merge complete. Saved {saved_mb} of disk space!", 100)
                     self._safe_after(0, self.refresh_mvenvs)
                     self._safe_after(0, self._notify_changed)
-                    self._safe_after(0, lambda: messagebox.showinfo("Merge & Reclaim Success", msg, parent=parent_win))
+                    self._safe_after(
+                        0,
+                        lambda: messagebox.showinfo(
+                            "Merge & Reclaim Success", msg, parent=parent_win
+                        ),
+                    )
                 except Exception as e:
                     self._emit_status(f"Merge failed: {e}", 0)
                     err_msg = str(e)
-                    self._safe_after(0, lambda: messagebox.showerror("Merge Error", err_msg, parent=parent_win))
+                    self._safe_after(
+                        0, lambda: messagebox.showerror("Merge Error", err_msg, parent=parent_win)
+                    )
 
             threading.Thread(target=worker, daemon=True).start()
 
         btn_row = ttk.Frame(f)
         btn_row.pack(fill=tk.X, pady=(12, 0))
-        ttk.Button(btn_row, text="Merge & Reclaim Space Now", command=execute_merge).pack(side=tk.RIGHT)
+        ttk.Button(btn_row, text="Merge & Reclaim Space Now", command=execute_merge).pack(
+            side=tk.RIGHT
+        )
         ttk.Button(btn_row, text="Cancel", command=diag.destroy).pack(side=tk.RIGHT, padx=6)
 
 
@@ -362,7 +397,9 @@ class AuraSeedMvenvGUI:
 
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(status_bar, textvariable=self.status_var, font=("Segoe UI", 9)).pack(side=tk.LEFT)
-        self.progress_bar = ttk.Progressbar(status_bar, orient=tk.HORIZONTAL, mode="determinate", length=180)
+        self.progress_bar = ttk.Progressbar(
+            status_bar, orient=tk.HORIZONTAL, mode="determinate", length=180
+        )
         self.progress_bar.pack(side=tk.RIGHT, padx=4)
 
         self.panel = MvenvManagerPanel(
@@ -390,7 +427,10 @@ class AuraSeedMvenvGUI:
 
 def launch_mvenv_gui(mvenv_manager: Optional[MvenvManager] = None) -> int:
     if not HAS_TK:
-        print("[AuraSeed GUI] Error: Tkinter is not available in this Python environment.", file=sys.stderr)
+        print(
+            "[AuraSeed GUI] Error: Tkinter is not available in this Python environment.",
+            file=sys.stderr,
+        )
         return 1
     root = tk.Tk()
     AuraSeedMvenvGUI(root=root, mvenv_manager=mvenv_manager)
