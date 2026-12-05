@@ -41,6 +41,7 @@ class AuraSeedClient:
         body: Optional[Union[bytes, Dict[str, Any]]] = None,
         headers: Optional[Dict[str, str]] = None,
         query: Optional[Dict[str, str]] = None,
+        timeout: Optional[int] = None,
     ) -> Any:
         url = self._url(path)
         if query:
@@ -65,7 +66,8 @@ class AuraSeedClient:
 
         req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            eff_timeout = self.timeout if timeout is None else timeout
+            with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
                 resp_bytes = resp.read()
                 content_type = resp.headers.get("Content-Type", "")
                 if "application/json" in content_type:
@@ -193,4 +195,9 @@ class AuraSeedClient:
             "delete_sources": delete_sources,
             "repoint_apps": repoint_apps,
         }
-        return self._request("POST", "/api/v1/mvenv/merge", body=body)
+        return self._request(
+            "POST",
+            "/api/v1/mvenv/merge",
+            body=body,
+            timeout=max(self.timeout, 120),
+        )

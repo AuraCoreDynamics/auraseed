@@ -42,11 +42,7 @@ from auraseed.discovery.manager import DiscoveryManager
 manager = DiscoveryManager()
 # ... register strategies ...
 
-report = audit_host_updates(
-    adapter_name="qgis_adapter",
-    discovery_manager=manager,
-    known_version_ids=["...old_ids..."]
-)
+report = audit_host_updates(adapter_name="qgis_adapter", discovery_manager=manager, known_version_ids=["...old_ids..."])
 
 if report.recommend_reseed:
     print(f"Found new versions! {report.new_versions}")
