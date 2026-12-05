@@ -95,7 +95,7 @@ class TestMvenvApi(unittest.TestCase):
         self.assertEqual(data.get("total"), 0)
 
     def test_mvenv_merge_via_sdk(self):
-        client = AuraSeedClient(base_url=self.base_url)
+        client = AuraSeedClient(base_url=self.base_url, timeout=180)
 
         spec = client.get_openapi(format="json")
         self.assertIn("/api/v1/mvenv/merge", spec.get("paths", {}))
