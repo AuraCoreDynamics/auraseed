@@ -164,6 +164,9 @@ class WindowsDiscoverer(BaseDiscoverer):
                 for d in programs_python.iterdir():
                     if d.is_dir() and d.name.lower().startswith("python"):
                         env_paths.append(d / "python.exe")
+            seed_bootstrap = local_app_path / "AuraSeed" / "base_python" / "python.exe"
+            if seed_bootstrap.exists():
+                env_paths.append(seed_bootstrap)
 
         # Standard C:\ root python installations
         try:

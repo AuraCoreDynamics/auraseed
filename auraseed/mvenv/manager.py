@@ -115,8 +115,51 @@ class MvenvManager:
             return self.catalog.get_record(safe_name)
         return None
 
+    @staticmethod
+    def _resolve_base_python_exe(python_exe: Path) -> Path:
+        """Unwrap a virtual environment Python back to its underlying base interpreter."""
+        cur = Path(python_exe).resolve()
+        for _ in range(3):
+            cfg = cur.parent.parent / "pyvenv.cfg"
+            if not cfg.is_file():
+                break
+            try:
+                cfg_lines = cfg.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                break
+            cfg_map: Dict[str, str] = {}
+            for line in cfg_lines:
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg_map[k.strip().lower()] = v.strip()
+            candidate: Optional[Path] = None
+            raw_exec = cfg_map.get("executable")
+            if raw_exec:
+                cand = Path(raw_exec)
+                if cand.is_file():
+                    candidate = cand
+            if candidate is None and cfg_map.get("home"):
+                home_dir = Path(cfg_map["home"])
+                for name in (cur.name, "python.exe", "python3", "python"):
+                    cand = home_dir / name
+                    if cand.is_file():
+                        candidate = cand
+                        break
+            if candidate is None or candidate.resolve() == cur:
+                break
+            cur = candidate.resolve()
+        return cur
+
     def _current_python_env(self) -> DiscoveredEnvironment:
         cur_exe = Path(sys.executable).resolve()
+        if sys.prefix != sys.base_prefix:
+            base_exec = getattr(sys, "_base_executable", None)
+            if base_exec and Path(base_exec).is_file():
+                cur_exe = Path(base_exec).resolve()
+            else:
+                cur_exe = self._resolve_base_python_exe(cur_exe)
+        else:
+            cur_exe = self._resolve_base_python_exe(cur_exe)
         ver_str = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
         bin_dirs = [cur_exe.parent]
         if (cur_exe.parent / "DLLs").exists():
@@ -556,7 +599,7 @@ class MvenvManager:
             base_candidate = Path(req.base_python)
             if not base_candidate.exists():
                 raise FileNotFoundError(f"Base Python executable not found: {req.base_python}")
-            base_exe = base_candidate.resolve()
+            base_exe = self._resolve_base_python_exe(base_candidate)
             ver_cmd = [
                 str(base_exe),
                 "-c",

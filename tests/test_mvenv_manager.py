@@ -113,6 +113,58 @@ class TestMvenvManager(unittest.TestCase):
         # Ensure mvenv root directory and existing env still intact
         self.assertTrue(Path(rec.path).exists())
 
+    def test_sovereign_mvenv_unwraps_venv_base_python(self):
+        import subprocess
+        import venv
+
+        outer_venv = Path(self.temp_dir) / "outer_standalone_venv"
+        venv.EnvBuilder(with_pip=False, system_site_packages=False).create(outer_venv)
+        is_win = sys.platform == "win32"
+        outer_py = outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        if not outer_py.exists() and not is_win:
+            outer_py = outer_venv / "bin" / "python3"
+        self.assertTrue(outer_py.exists())
+
+        rec = self.manager.create_venv(
+            MvenvCreateRequest(
+                name="sovereign-from-venv",
+                base_python=str(outer_py),
+                sovereign=True,
+                force=True,
+            )
+        )
+        self.assertNotEqual(
+            Path(rec.base_interpreter).resolve(),
+            outer_py.resolve(),
+        )
+        run_res = subprocess.run(
+            [rec.python_path, "-c", "import encodings, json, sqlite3; print('SOV_OK')"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(run_res.returncode, 0, run_res.stderr or run_res.stdout)
+        self.assertIn("SOV_OK", run_res.stdout)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-specific AuraSeed bootstrap path")
+    def test_windows_discoverer_finds_auraseed_bootstrap_python(self):
+        import os
+        import shutil
+        from unittest.mock import patch
+        from auraseed.discovery.os.windows import WindowsDiscoverer
+
+        fake_local = Path(self.temp_dir) / "LocalAppData"
+        boot_py = fake_local / "AuraSeed" / "base_python" / "python.exe"
+        boot_py.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sys.executable, boot_py)
+        for dll in Path(sys.executable).resolve().parent.glob("python*.dll"):
+            shutil.copy2(dll, boot_py.parent / dll.name)
+
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(fake_local), "PATH": "", "PYTHONHOME": ""}):
+            found = list(WindowsDiscoverer().discover())
+        found_paths = {str(e.executable.resolve()).lower() for e in found}
+        self.assertIn(str(boot_py.resolve()).lower(), found_paths)
+
 
 if __name__ == "__main__":
     unittest.main()
