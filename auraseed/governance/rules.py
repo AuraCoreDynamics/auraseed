@@ -141,10 +141,17 @@ class CapabilityScoreStrategy(VersionSelectionStrategy):
         caps = env.capabilities
         ver = parse_semver(env.version)
         if caps is None:
-            return (0, 0.0, 0, ver, str(env.executable))
+            return (0, 0, 0.0, 0, ver, str(env.executable))
         pre_lower = {p.lower() for p in caps.preinstalled_packages}
         pref_hits = sum(1 for p in self.prefer_packages if p in pre_lower)
-        return (1, float(caps.composite_score), pref_hits, ver, str(env.executable))
+        return (
+            1,
+            1 if caps.has_tkinter else 0,
+            float(caps.composite_score),
+            pref_hits,
+            ver,
+            str(env.executable),
+        )
 
     def select(self, environments: List[DiscoveredEnvironment]) -> Optional[DiscoveredEnvironment]:
         eligible = [e for e in environments if self._is_eligible(e)]
