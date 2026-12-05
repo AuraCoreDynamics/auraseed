@@ -2,6 +2,7 @@
 Headless / UI test for AuraSeed Sovereign MVenv Manager GUI and composable MvenvManagerPanel.
 """
 
+import gc
 import shutil
 import sys
 import tempfile
@@ -14,6 +15,7 @@ try:
     _probe = tk.Tk()
     _probe.withdraw()
     _probe.destroy()
+    del _probe
     HAS_TK = True
 except Exception:
     HAS_TK = False
@@ -36,9 +38,12 @@ class TestAuraSeedGuiHub(unittest.TestCase):
 
     def tearDown(self):
         try:
-            self.root.destroy()
+            if getattr(self, "root", None) is not None:
+                self.root.destroy()
         except Exception as exc:
             del exc
+        self.root = None
+        gc.collect()
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     def test_mvenv_gui_and_composable_panel(self):
@@ -84,6 +89,7 @@ class TestAuraSeedGuiHub(unittest.TestCase):
         embedded_panel.pack(fill=tk.BOTH, expand=True)
         self.root.update()
         self.assertIn("gui-test-env", embedded_panel.mvenv_tree.get_children())
+        del embedded_panel, host_frame, gui
 
 
 if __name__ == "__main__":

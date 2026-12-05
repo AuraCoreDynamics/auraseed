@@ -53,7 +53,14 @@ class MvenvManagerPanel(_FrameBase):
         self._local_mvenvs: List[Dict[str, Any]] = []
 
         self._build_ui()
+        self.bind("<Destroy>", self._on_destroy, add="+")
         self.refresh_mvenvs()
+
+    def _on_destroy(self, event: Any) -> None:
+        if getattr(event, "widget", None) is self:
+            self.repoint_callback = None
+            self.on_mvenv_changed = None
+            self.status_callback = None
 
     def _safe_after(self, delay: int, callback: Callable[[], None]) -> None:
         try:
@@ -395,7 +402,7 @@ class AuraSeedMvenvGUI:
         status_bar = ttk.Frame(self.root, relief=tk.SUNKEN, padding=(8, 4))
         status_bar.pack(fill=tk.X, side=tk.BOTTOM)
 
-        self.status_var = tk.StringVar(value="Ready")
+        self.status_var = tk.StringVar(master=self.root, value="Ready")
         ttk.Label(status_bar, textvariable=self.status_var, font=("Segoe UI", 9)).pack(side=tk.LEFT)
         self.progress_bar = ttk.Progressbar(
             status_bar, orient=tk.HORIZONTAL, mode="determinate", length=180
@@ -409,6 +416,15 @@ class AuraSeedMvenvGUI:
             status_callback=self.set_status,
         )
         self.panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 8))
+        self.root.bind("<Destroy>", self._on_root_destroy, add="+")
+
+    def _on_root_destroy(self, event: Any) -> None:
+        if getattr(event, "widget", None) is self.root:
+            self.status_var = None
+            self.progress_bar = None
+            self.panel = None
+            self.style = None
+            self.root = None
 
     def set_status(self, text: str, progress: Optional[int] = None) -> None:
         def _update() -> None:

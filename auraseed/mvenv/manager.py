@@ -563,7 +563,13 @@ class MvenvManager:
                 "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
             ]
             try:
-                ver_res = subprocess.run(ver_cmd, capture_output=True, text=True, timeout=10)
+                ver_res = subprocess.run(
+                    ver_cmd,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
                 ver_str = ver_res.stdout.strip() or "3.x"
             except (OSError, subprocess.SubprocessError) as exc:
                 _LOG.warning("Failed to query version from %s: %s", base_exe, exc)
@@ -612,6 +618,7 @@ class MvenvManager:
             try:
                 subprocess.run(
                     [str(python_exe), "-m", "ensurepip", "--default-pip"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     timeout=60,
                 )
@@ -1327,7 +1334,14 @@ class MvenvManager:
             cmd.append("--upgrade")
         cmd.extend(packages)
         try:
-            subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=180)
+            subprocess.run(
+                cmd,
+                check=True,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"pip install failed for {packages}: {e.stderr or e.stdout}")
 
@@ -1335,7 +1349,14 @@ class MvenvManager:
     def _run_pip_requirements(python_exe: Path, pip_exe: Optional[Path], req_file: str):
         cmd = [str(python_exe), "-m", "pip", "install", "-r", str(req_file)]
         try:
-            subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+            subprocess.run(
+                cmd,
+                check=True,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"pip install -r failed for {req_file}: {e.stderr or e.stdout}")
 
@@ -1345,7 +1366,13 @@ class MvenvManager:
             return []
         try:
             cmd = [str(python_exe), "-m", "pip", "list", "--format=freeze"]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            res = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
             if res.returncode == 0:
                 lines = res.stdout.strip().splitlines()
                 return [
@@ -1365,7 +1392,13 @@ class MvenvManager:
                 "-c",
                 "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            res = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
             if res.returncode == 0 and res.stdout.strip():
                 return res.stdout.strip()
         except Exception:
