@@ -3,6 +3,7 @@ import platform
 import subprocess
 from pathlib import Path
 from typing import Iterator, List, Optional, Set
+from auraseed._win32 import windowless_creationflags
 from auraseed.models import DiscoveredEnvironment
 from auraseed.discovery.base import BaseDiscoverer
 from auraseed.discovery.prober import iter_env_search_paths, sanitize_candidate_path
@@ -171,6 +172,7 @@ class QgisDiscoverer(BaseDiscoverer):
                 capture_output=True,
                 text=True,
                 timeout=5,
+                creationflags=windowless_creationflags(),
             )
             if res.returncode == 0 and res.stdout.strip():
                 version = res.stdout.strip()

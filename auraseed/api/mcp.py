@@ -362,7 +362,16 @@ class AuraSeedMcpServer:
         else:
             env["PYTHONPATH"] = self.repo_root
 
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+        from auraseed._win32 import windowless_creationflags
+
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            creationflags=windowless_creationflags(),
+        )
 
         parsed_json: Optional[Any] = None
         stdout_stripped = (proc.stdout or "").strip()

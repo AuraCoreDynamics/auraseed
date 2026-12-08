@@ -2,6 +2,7 @@ import shutil
 import platform
 import subprocess
 from pathlib import Path
+from auraseed._win32 import windowless_creationflags
 from auraseed.models import DiscoveredEnvironment
 
 
@@ -42,7 +43,13 @@ class SovereignVenvEngine:
                 "--without-pip",
                 str(destination_path),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            res = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                creationflags=windowless_creationflags(),
+            )
             if res.returncode == 0:
                 venv_created = True
         except (OSError, subprocess.SubprocessError):

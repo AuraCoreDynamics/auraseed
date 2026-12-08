@@ -2,6 +2,7 @@ import subprocess
 import platform
 from pathlib import Path
 from typing import List, Optional
+from auraseed._win32 import windowless_creationflags
 from auraseed.provision.base import BaseProvisioner
 
 
@@ -27,4 +28,10 @@ class PrivateIndexProvisioner(BaseProvisioner):
         if self.cert:
             cmd.extend(["--cert", self.cert])
         cmd.extend(packages)
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        subprocess.run(
+            cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+            creationflags=windowless_creationflags(),
+        )

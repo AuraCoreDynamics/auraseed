@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from auraseed._win32 import windowless_creationflags
 from auraseed.models import DiscoveredEnvironment, RuntimeCapabilityReport
 
 
@@ -221,6 +222,7 @@ class RuntimeCapabilityProber:
                 capture_output=True,
                 text=True,
                 timeout=self.timeout,
+                creationflags=windowless_creationflags(),
             )
             if proc.returncode != 0 or not proc.stdout.strip():
                 report = RuntimeCapabilityReport()

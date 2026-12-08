@@ -3,6 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Iterator, Set
+from auraseed._win32 import windowless_creationflags
 from auraseed.models import DiscoveredEnvironment
 from auraseed.discovery.base import BaseDiscoverer
 from auraseed.discovery.prober import (
@@ -98,6 +99,7 @@ class WindowsDiscoverer(BaseDiscoverer):
                                                         capture_output=True,
                                                         text=True,
                                                         timeout=3,
+                                                        creationflags=windowless_creationflags(),
                                                     )
                                                     if (
                                                         ver_res.returncode == 0
@@ -205,6 +207,7 @@ class WindowsDiscoverer(BaseDiscoverer):
                                     capture_output=True,
                                     text=True,
                                     timeout=3,
+                                    creationflags=windowless_creationflags(),
                                 )
                                 if res.returncode == 0 and res.stdout.strip():
                                     version = res.stdout.strip()

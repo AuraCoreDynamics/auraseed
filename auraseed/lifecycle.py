@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import venv
+
+from auraseed._win32 import windowless_creationflags
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -357,6 +359,7 @@ def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
                     text=True,
                     shell=False,
                     timeout=15,
+                    creationflags=windowless_creationflags(),
                 )
                 if proc.returncode == 0:
                     return {
@@ -378,6 +381,7 @@ def refresh_os_shell_cache(target_dir: Optional[Path] = None) -> Dict[str, Any]:
                     text=True,
                     shell=False,
                     timeout=15,
+                    creationflags=windowless_creationflags(),
                 )
                 return {
                     "refreshed": True,
@@ -458,6 +462,7 @@ def register_start_menu_launcher(
                     text=True,
                     shell=False,
                     timeout=15,
+                    creationflags=windowless_creationflags(),
                 )
                 created_lnk = res.returncode == 0 and lnk_path.exists()
             except (OSError, subprocess.SubprocessError):
@@ -862,6 +867,7 @@ def cleanup_auraseed_user(
             text=True,
             shell=False,
             timeout=120,
+            creationflags=windowless_creationflags(),
         )
         package_removed = res.returncode == 0
         package_output = (res.stdout or "") + (res.stderr or "")
@@ -915,6 +921,7 @@ def install_auraseed_standalone(
                 capture_output=True,
                 text=True,
                 shell=False,
+                creationflags=windowless_creationflags(),
             )
 
     venv_py = target_dir / "Scripts" / "python.exe" if is_win else target_dir / "bin" / "python"
@@ -945,7 +952,14 @@ def install_auraseed_standalone(
     else:
         pip_cmd.append("auraseed")
 
-    res = subprocess.run(pip_cmd, capture_output=True, text=True, shell=False, timeout=300)
+    res = subprocess.run(
+        pip_cmd,
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=300,
+        creationflags=windowless_creationflags(),
+    )
     if res.returncode != 0:
         raise RuntimeError(
             f"Failed installing AuraSeed into standalone venv: {res.stderr or res.stdout}"

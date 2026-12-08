@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Dict, Any, List, Optional
 from datetime import datetime, timezone
 
+from auraseed._win32 import windowless_creationflags
 from auraseed.models import DiscoveredEnvironment
 from auraseed.discovery.manager import DiscoveryManager
 from auraseed.discovery.os.windows import WindowsDiscoverer
@@ -501,6 +502,7 @@ class MvenvManager:
             capture_output=True,
             text=True,
             timeout=timeout,
+            creationflags=windowless_creationflags(),
         )
 
         return {
@@ -612,6 +614,7 @@ class MvenvManager:
                     capture_output=True,
                     text=True,
                     timeout=10,
+                    creationflags=windowless_creationflags(),
                 )
                 ver_str = ver_res.stdout.strip() or "3.x"
             except (OSError, subprocess.SubprocessError) as exc:
@@ -664,6 +667,7 @@ class MvenvManager:
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     timeout=60,
+                    creationflags=windowless_creationflags(),
                 )
                 pip_exe = MvenvCatalog._find_pip_exe(dest_dir)
             except (OSError, subprocess.SubprocessError) as exc:
@@ -1138,6 +1142,7 @@ class MvenvManager:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                creationflags=windowless_creationflags(),
             )
             if res.returncode != 0:
                 return {"valid": False, "error": f"Python returned error: {res.stderr}"}
@@ -1384,6 +1389,7 @@ class MvenvManager:
                 capture_output=True,
                 text=True,
                 timeout=180,
+                creationflags=windowless_creationflags(),
             )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"pip install failed for {packages}: {e.stderr or e.stdout}")
@@ -1399,6 +1405,7 @@ class MvenvManager:
                 capture_output=True,
                 text=True,
                 timeout=300,
+                creationflags=windowless_creationflags(),
             )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"pip install -r failed for {req_file}: {e.stderr or e.stdout}")
@@ -1415,6 +1422,7 @@ class MvenvManager:
                 capture_output=True,
                 text=True,
                 timeout=15,
+                creationflags=windowless_creationflags(),
             )
             if res.returncode == 0:
                 lines = res.stdout.strip().splitlines()
@@ -1441,6 +1449,7 @@ class MvenvManager:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                creationflags=windowless_creationflags(),
             )
             if res.returncode == 0 and res.stdout.strip():
                 return res.stdout.strip()
