@@ -1,0 +1,56 @@
+name: Sign AuraSeed Windows Scripts (SignPath)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-unsigned:
+    name: Stage AuraSeed PowerShell Scripts
+    runs-on: windows-latest
+    outputs:
+      artifact_id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+    steps:
+      - name: Checkout auraseed
+        uses: actions/checkout@v4
+
+      - name: Stage signable scripts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path unsigned_scripts | Out-Null
+          Copy-Item auraseed.ps1 unsigned_scripts/auraseed.ps1
+
+      - name: Upload unsigned scripts
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraseed-unsigned-windows
+          path: unsigned_scripts/*.ps1
+
+  sign-and-publish:
+    name: Sign via SignPath & Attach to Release
+    needs: [package-unsigned]
+    runs-on: windows-latest
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - name: Submit signing request to SignPath
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: auraseed
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.package-unsigned.outputs.artifact_id }}
+          wait-for-completion: true
+          output-artifact-directory: ./signed_artifacts
+
+      - name: Attach signed PowerShell script to GitHub Release
+        if: ${{ github.event_name == 'release' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: signed_artifacts/*.ps1
