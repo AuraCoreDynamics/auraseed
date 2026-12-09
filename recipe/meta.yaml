@@ -1,0 +1,47 @@
+{% set name = "auraseed" %}
+{% set version = "1.2.1" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  path: ..
+
+build:
+  number: 0
+  noarch: python
+  script: {{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv
+  entry_points:
+    - auraseed = auraseed.__main__:main
+
+requirements:
+  host:
+    - python >=3.10
+    - pip
+    - setuptools >=68.0
+    - wheel
+  run:
+    - python >=3.10
+
+test:
+  imports:
+    - auraseed
+    - auraseed.mvenv
+  requires:
+    - pip
+  commands:
+    - pip check
+    - auraseed --help
+
+about:
+  home: https://auracoredynamics.com/auraseed/
+  license: MIT
+  license_family: MIT
+  license_file: LICENSE
+  summary: Zero-privilege Python runtime discovery, capability probing, and sovereign virtual environment (mvenv) engine.
+  dev_url: https://github.com/AuraCoreDynamics/auraseed
+
+extra:
+  recipe-maintainers:
+    - auracoredynamics
