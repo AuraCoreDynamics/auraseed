@@ -165,6 +165,97 @@ class TestMvenvManager(unittest.TestCase):
         found_paths = {str(e.executable.resolve()).lower() for e in found}
         self.assertIn(str(boot_py.resolve()).lower(), found_paths)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows-specific venv PATH discovery test")
+    def test_windows_discoverer_skips_venv_scripts_python(self):
+        import os
+        import venv
+        from unittest.mock import patch
+        from auraseed.discovery.os.windows import WindowsDiscoverer
+
+        outer_venv = Path(self.temp_dir) / "path_venv"
+        venv.EnvBuilder(with_pip=False, system_site_packages=False).create(outer_venv)
+        venv_scripts = outer_venv / "Scripts"
+        venv_py = venv_scripts / "python.exe"
+        self.assertTrue((outer_venv / "pyvenv.cfg").is_file())
+        self.assertTrue(venv_py.is_file())
+
+        fake_local = Path(self.temp_dir) / "EmptyLocalAppData"
+        with patch.dict(
+            os.environ,
+            {"LOCALAPPDATA": str(fake_local), "PATH": str(venv_scripts), "PYTHONHOME": ""},
+        ):
+            found = list(WindowsDiscoverer().discover())
+        found_paths = {str(e.executable.resolve()).lower() for e in found}
+        self.assertNotIn(str(venv_py.resolve()).lower(), found_paths)
+
+    def test_create_venv_unwraps_discovered_venv_interpreter(self):
+        import subprocess
+        import venv
+        from unittest.mock import patch
+        from auraseed.models import DiscoveredEnvironment
+
+        outer_venv = Path(self.temp_dir) / "discovered_outer_venv"
+        venv.EnvBuilder(with_pip=False, system_site_packages=False).create(outer_venv)
+        is_win = sys.platform == "win32"
+        outer_py = outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        if not outer_py.exists() and not is_win:
+            outer_py = outer_venv / "bin" / "python3"
+        self.assertTrue(outer_py.exists())
+
+        fake_discovered = DiscoveredEnvironment(
+            id=str(outer_py),
+            name="Fake Venv Python",
+            executable=outer_py,
+            version="3.12.0",
+            source_type="windows_path",
+            site_packages=[outer_venv / "Lib" / "site-packages"],
+            metadata={"parent_bin_dir": str(outer_py.parent), "bin_dirs": [str(outer_py.parent)]},
+        )
+
+        seen_targets = []
+        orig_create_venv = __import__(
+            "auraseed.seed.sovereign", fromlist=["SovereignVenvEngine"]
+        ).SovereignVenvEngine.create_venv
+        orig_isolate = __import__(
+            "auraseed.seed.isolation", fromlist=["HostIsolationEngine"]
+        ).HostIsolationEngine.isolate
+
+        def spy_create_venv(self_eng, target_env, destination_path):
+            seen_targets.append(("seeder", Path(target_env.executable).resolve()))
+            return orig_create_venv(self_eng, target_env, destination_path)
+
+        def spy_isolate(self_iso, target_env, venv_path):
+            seen_targets.append(("isolator", Path(target_env.executable).resolve()))
+            return orig_isolate(self_iso, target_env, venv_path)
+
+        with (
+            patch.object(self.manager, "_discover_best_interpreter", return_value=fake_discovered),
+            patch("auraseed.seed.sovereign.SovereignVenvEngine.create_venv", spy_create_venv),
+            patch("auraseed.seed.isolation.HostIsolationEngine.isolate", spy_isolate),
+        ):
+            rec = self.manager.create_venv(
+                MvenvCreateRequest(
+                    name="sovereign-from-discovered-venv",
+                    sovereign=True,
+                    force=True,
+                )
+            )
+
+        self.assertEqual(len(seen_targets), 2)
+        for stage, exe_path in seen_targets:
+            self.assertNotEqual(exe_path, outer_py.resolve(), f"{stage} received venv stub")
+            self.assertFalse((exe_path.parent.parent / "pyvenv.cfg").is_file())
+        self.assertNotEqual(Path(rec.base_interpreter).resolve(), outer_py.resolve())
+
+        run_res = subprocess.run(
+            [rec.python_path, "-c", "import encodings, json; print('SOV_DISCOVER_OK')"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(run_res.returncode, 0, run_res.stderr or run_res.stdout)
+        self.assertIn("SOV_DISCOVER_OK", run_res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

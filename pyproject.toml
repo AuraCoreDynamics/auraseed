@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auraseed"
-version = "1.2.0"
+version = "1.2.1"
 description = "Zero-privilege Python runtime discovery, capability probing, and sovereign virtual environment (mvenv) engine."
 readme = "README.md"
 license = { text = "MIT" }

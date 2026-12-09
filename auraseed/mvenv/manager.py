@@ -634,6 +634,38 @@ class MvenvManager:
                 adapter=getattr(req, "adapter", "all") or "all",
                 python_spec=getattr(req, "python_spec", None),
             )
+            resolved_exe = self._resolve_base_python_exe(Path(target_env.executable))
+            if resolved_exe != Path(target_env.executable).resolve():
+                base_dir = resolved_exe.parent
+                sp_candidates = []
+                win_sp = base_dir / "Lib" / "site-packages"
+                if win_sp.exists():
+                    sp_candidates.append(win_sp)
+                else:
+                    posix_lib = (base_dir.parent if base_dir.name == "bin" else base_dir) / "lib"
+                    if posix_lib.exists():
+                        for py_sub in posix_lib.glob("python3.*"):
+                            cand_sp = py_sub / "site-packages"
+                            if cand_sp.exists():
+                                sp_candidates.append(cand_sp)
+                bin_dirs = [str(base_dir)]
+                if (base_dir / "DLLs").exists():
+                    bin_dirs.append(str(base_dir / "DLLs"))
+                if (base_dir / "Library" / "bin").exists():
+                    bin_dirs.append(str(base_dir / "Library" / "bin"))
+                new_meta = dict(target_env.metadata or {})
+                new_meta["parent_bin_dir"] = str(base_dir)
+                new_meta["bin_dirs"] = bin_dirs
+                target_env = DiscoveredEnvironment(
+                    id=str(resolved_exe),
+                    name=target_env.name,
+                    executable=resolved_exe,
+                    version=target_env.version,
+                    source_type=target_env.source_type,
+                    site_packages=sp_candidates,
+                    metadata=new_meta,
+                    capabilities=target_env.capabilities,
+                )
 
         # 2. Seed venv scaffold
         seeder = SovereignVenvEngine()

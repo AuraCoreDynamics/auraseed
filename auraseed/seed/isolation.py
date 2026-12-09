@@ -15,6 +15,11 @@ class HostIsolationEngine:
         """
         Executes complete operational sovereignty isolation routine.
         """
+        exe_path = Path(target_env.executable).resolve()
+        if (exe_path.parent.parent / "pyvenv.cfg").is_file():
+            raise RuntimeError(
+                f"HostIsolationEngine requires a base Python executable, not a virtual environment launcher: {exe_path}"
+            )
         venv_path = venv_path.resolve()
         self._base_runtime_phase(target_env, venv_path)
         self._binding_phase(target_env, venv_path)

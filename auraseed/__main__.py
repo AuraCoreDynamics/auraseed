@@ -1167,7 +1167,7 @@ def main() -> int:
 
         now_str = datetime.now(timezone.utc).isoformat()
         manifest = SeedManifest(
-            seed_version="1.2.0",
+            seed_version="1.2.1",
             created_at=now_str,
             selected_interpreter=SelectedInterpreterContext(
                 executable=str(selected_env.executable),

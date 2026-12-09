@@ -186,6 +186,8 @@ class WindowsDiscoverer(BaseDiscoverer):
                 if exe.exists() and exe.is_file():
                     if is_windows_store_stub(exe):
                         continue
+                    if (exe.parent.parent / "pyvenv.cfg").is_file():
+                        continue
 
                     exe_str = str(exe.resolve()).lower()
                     if exe_str not in seen_paths:

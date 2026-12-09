@@ -3,7 +3,7 @@
   "info": {
     "title": "AuraSeed Server API",
     "description": "Independent specification for AuraSeed runtime discovery, capability probing, MCP bridge, and managed virtual environment (mvenv) servers.",
-    "version": "1.2.0"
+    "version": "1.2.1"
   },
   "servers": [
     {
