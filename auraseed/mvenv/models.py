@@ -46,9 +46,7 @@ class MvenvRecord:
             ),
             bundle_hash=data.get("bundle_hash") or data.get("bundleHash"),
             version=str(
-                data.get("version")
-                or (data.get("metadata") or {}).get("profileVersion")
-                or "1.0.0"
+                data.get("version") or (data.get("metadata") or {}).get("profileVersion") or "1.0.0"
             ),
             metadata=dict(data.get("metadata") or {}),
         )

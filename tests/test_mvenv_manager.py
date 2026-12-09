@@ -120,7 +120,9 @@ class TestMvenvManager(unittest.TestCase):
         outer_venv = Path(self.temp_dir) / "outer_standalone_venv"
         venv.EnvBuilder(with_pip=False, system_site_packages=False).create(outer_venv)
         is_win = sys.platform == "win32"
-        outer_py = outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        outer_py = (
+            outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        )
         if not outer_py.exists() and not is_win:
             outer_py = outer_venv / "bin" / "python3"
         self.assertTrue(outer_py.exists())
@@ -160,7 +162,9 @@ class TestMvenvManager(unittest.TestCase):
         for dll in Path(sys.executable).resolve().parent.glob("python*.dll"):
             shutil.copy2(dll, boot_py.parent / dll.name)
 
-        with patch.dict(os.environ, {"LOCALAPPDATA": str(fake_local), "PATH": "", "PYTHONHOME": ""}):
+        with patch.dict(
+            os.environ, {"LOCALAPPDATA": str(fake_local), "PATH": "", "PYTHONHOME": ""}
+        ):
             found = list(WindowsDiscoverer().discover())
         found_paths = {str(e.executable.resolve()).lower() for e in found}
         self.assertIn(str(boot_py.resolve()).lower(), found_paths)
@@ -197,7 +201,9 @@ class TestMvenvManager(unittest.TestCase):
         outer_venv = Path(self.temp_dir) / "discovered_outer_venv"
         venv.EnvBuilder(with_pip=False, system_site_packages=False).create(outer_venv)
         is_win = sys.platform == "win32"
-        outer_py = outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        outer_py = (
+            outer_venv / ("Scripts" if is_win else "bin") / ("python.exe" if is_win else "python")
+        )
         if not outer_py.exists() and not is_win:
             outer_py = outer_venv / "bin" / "python3"
         self.assertTrue(outer_py.exists())

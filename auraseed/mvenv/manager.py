@@ -813,9 +813,7 @@ class MvenvManager:
                 if p
             }
             for p in packages:
-                norm = re.sub(
-                    r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower()
-                )
+                norm = re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower())
                 if norm not in seen_norm:
                     merged.append(p)
                     seen_norm.add(norm)

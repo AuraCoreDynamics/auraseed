@@ -341,7 +341,8 @@ class MvenvManagerPanel(_FrameBase):
                             name=payload["name"],
                             packages=payload.get("packages"),
                             sovereign=payload["sovereign"],
-                            python_spec=payload.get("preferredPython") or payload.get("pythonVersion"),
+                            python_spec=payload.get("preferredPython")
+                            or payload.get("pythonVersion"),
                             version=payload["version"],
                             tags={"compatibleApps": payload.get("compatibleApps", [])},
                         )
@@ -352,7 +353,9 @@ class MvenvManagerPanel(_FrameBase):
                 except Exception as exc:
                     self._emit_status(f"Failed: {exc}", 0)
                     err = str(exc)
-                    self._safe_after(0, lambda: messagebox.showerror("Error", err, parent=parent_win))
+                    self._safe_after(
+                        0, lambda: messagebox.showerror("Error", err, parent=parent_win)
+                    )
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -400,7 +403,9 @@ class MvenvManagerPanel(_FrameBase):
             except Exception as exc:
                 self._emit_status(f"Package update failed: {exc}", 0)
                 err = str(exc)
-                self._safe_after(0, lambda: messagebox.showerror("Update Error", err, parent=parent_win))
+                self._safe_after(
+                    0, lambda: messagebox.showerror("Update Error", err, parent=parent_win)
+                )
 
         threading.Thread(target=worker, daemon=True).start()
 

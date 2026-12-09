@@ -11,4 +11,3 @@ def windowless_creationflags() -> int:
     if os.name == "nt":
         return int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
     return 0
-
