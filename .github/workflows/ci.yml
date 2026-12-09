@@ -99,3 +99,7 @@ jobs:
 
     - name: Twine check
       run: twine check dist/*
+
+    - name: Validate app.manifest.json shared auracore MVenv
+      run: |
+        python -c "import json, pathlib; m = json.loads(pathlib.Path('app.manifest.json').read_text()); assert m['distribution']['managedVenvName'] == 'auracore'"

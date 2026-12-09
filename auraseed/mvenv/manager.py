@@ -744,6 +744,7 @@ class MvenvManager:
             packages=installed_packages,
             size_bytes=MvenvCatalog._calculate_dir_size(dest_dir),
             is_sovereign=actual_sovereign,
+            version=str(req.version or "1.0.0"),
             metadata=dict(req.tags or {}),
         )
 
@@ -782,6 +783,85 @@ class MvenvManager:
 
         self.catalog.save_record(rec)
         return rec
+
+    def update_venv(
+        self,
+        name: str,
+        *,
+        packages: Optional[List[str]] = None,
+        constraints: Optional[List[str]] = None,
+        version: Optional[str] = None,
+        metadata_updates: Optional[Dict[str, Any]] = None,
+        upgrade: bool = True,
+    ) -> MvenvRecord:
+        """Update an existing mvenv's packages, constraints, version, and metadata."""
+        rec = self.get_venv(name)
+        if not rec:
+            raise KeyError(f"Managed venv '{name}' not found.")
+
+        python_exe = Path(rec.python_path)
+        pip_exe = Path(rec.pip_path) if rec.pip_path else None
+        if packages:
+            self._run_pip_install(
+                python_exe, pip_exe, packages, upgrade=upgrade, constraints=constraints
+            )
+            actual_packages = self._query_installed_packages(python_exe)
+            merged: List[str] = list(actual_packages)
+            seen_norm = {
+                re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower())
+                for p in merged
+                if p
+            }
+            for p in packages:
+                norm = re.sub(
+                    r"[-_.]+", "-", re.split(r"[<>=!~;\[\s]", p, maxsplit=1)[0].lower()
+                )
+                if norm not in seen_norm:
+                    merged.append(p)
+                    seen_norm.add(norm)
+            rec.packages = merged
+
+        if version:
+            rec.version = str(version).strip()
+        if metadata_updates:
+            rec.metadata.update(metadata_updates)
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        rec.size_bytes = MvenvCatalog._calculate_dir_size(Path(rec.path))
+        self.catalog.save_record(rec)
+        return rec
+
+    @staticmethod
+    def build_profile_config(
+        name: str,
+        *,
+        version: str = "1.0.0",
+        description: str = "",
+        python_version: Optional[str] = None,
+        preferred_python: Optional[str] = None,
+        sovereign: bool = True,
+        packages: Optional[List[str]] = None,
+        constraints: Optional[List[str]] = None,
+        compatible_apps: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Build a canonical shared MVenv profile configuration dictionary."""
+        payload: Dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "sovereign": sovereign,
+        }
+        if description:
+            payload["description"] = description
+        if python_version:
+            payload["pythonVersion"] = python_version
+        if preferred_python:
+            payload["preferredPython"] = preferred_python
+        if constraints:
+            payload["constraints"] = list(constraints)
+        if packages:
+            payload["packages"] = list(packages)
+        if compatible_apps:
+            payload["compatibleApps"] = list(compatible_apps)
+        return payload
 
     def install_requirements(self, name: str, requirements_path: str) -> MvenvRecord:
         """
@@ -1405,13 +1485,26 @@ class MvenvManager:
 
     @staticmethod
     def _run_pip_install(
-        python_exe: Path, pip_exe: Optional[Path], packages: List[str], upgrade: bool = False
+        python_exe: Path,
+        pip_exe: Optional[Path],
+        packages: List[str],
+        upgrade: bool = False,
+        constraints: Optional[List[str]] = None,
     ):
         if not packages:
             return
         cmd = [str(python_exe), "-m", "pip", "install"]
         if upgrade:
             cmd.append("--upgrade")
+        constraint_file: Optional[Path] = None
+        if constraints:
+            import tempfile
+
+            fd, raw_path = tempfile.mkstemp(prefix="auraseed_constraints_", suffix=".txt")
+            os.close(fd)
+            constraint_file = Path(raw_path)
+            constraint_file.write_text("\n".join(constraints) + "\n", encoding="utf-8")
+            cmd.extend(["--constraint", str(constraint_file)])
         cmd.extend(packages)
         try:
             subprocess.run(
@@ -1425,6 +1518,9 @@ class MvenvManager:
             )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"pip install failed for {packages}: {e.stderr or e.stdout}")
+        finally:
+            if constraint_file is not None:
+                constraint_file.unlink(missing_ok=True)
 
     @staticmethod
     def _run_pip_requirements(python_exe: Path, pip_exe: Optional[Path], req_file: str):

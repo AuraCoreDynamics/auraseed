@@ -176,6 +176,7 @@ class MvenvCatalog:
                 "baseInterpreter": record.base_interpreter,
                 "sizeBytes": record.size_bytes,
                 "bundleHash": record.bundle_hash,
+                "version": record.version,
                 "metadata": record.metadata,
             }
             meta_file = env_dir / ".mvenv.json"

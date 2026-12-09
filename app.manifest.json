@@ -14,7 +14,9 @@
       "runtime": "Python",
       "pythonConfig": {
         "pythonExecutable": "python",
-        "arguments": "-m auraseed serve --port 7099"
+        "arguments": "-m auraseed serve --port 7099",
+        "managedVenv": "auracore",
+        "managedVenvName": "auracore"
       }
     }
   ],
@@ -33,6 +35,9 @@
     "skills": ["skills/auraseed-mvenv"],
     "entrypointCommand": "-m auraseed gui",
     "defaultPort": 7099,
+    "managedVenvName": "auracore",
+    "compatibleMvenvs": ["auracore"],
+    "mvenvVersion": "1.0.0",
     "createDesktopShortcut": false,
     "createLaunchers": true,
     "tags": ["auraseed", "mvenv", "runtime", "sovereign"]

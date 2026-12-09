@@ -42,6 +42,7 @@ class MvenvManagerPanel(_FrameBase):
         repoint_callback: Optional[Callable[[List[str], str], List[str]]] = None,
         on_mvenv_changed: Optional[Callable[[], None]] = None,
         status_callback: Optional[Callable[[str, Optional[int]], None]] = None,
+        linked_apps_callback: Optional[Callable[[str], List[str]]] = None,
     ) -> None:
         if not HAS_TK:
             raise RuntimeError("Tkinter is not available in the current Python environment.")
@@ -50,6 +51,7 @@ class MvenvManagerPanel(_FrameBase):
         self.repoint_callback = repoint_callback
         self.on_mvenv_changed = on_mvenv_changed
         self.status_callback = status_callback
+        self.linked_apps_callback = linked_apps_callback
         self._local_mvenvs: List[Dict[str, Any]] = []
 
         self._build_ui()
@@ -61,6 +63,7 @@ class MvenvManagerPanel(_FrameBase):
             self.repoint_callback = None
             self.on_mvenv_changed = None
             self.status_callback = None
+            self.linked_apps_callback = None
 
     def _safe_after(self, delay: int, callback: Callable[[], None]) -> None:
         try:
@@ -87,6 +90,12 @@ class MvenvManagerPanel(_FrameBase):
         ttk.Button(top_bar, text="Create MVenv...", command=self._create_new_mvenv_dialog).pack(
             side=tk.LEFT, padx=(0, 8)
         )
+        ttk.Button(
+            top_bar, text="Define Shared Config...", command=self._define_shared_config_dialog
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(
+            top_bar, text="Install / Upgrade Pkgs...", command=self._upgrade_packages_dialog
+        ).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(top_bar, text="Verify Environment", command=self._verify_selected_mvenv).pack(
             side=tk.LEFT, padx=(0, 8)
         )
@@ -105,21 +114,23 @@ class MvenvManagerPanel(_FrameBase):
         tree_frame = ttk.Frame(paned)
         paned.add(tree_frame, weight=3)
 
-        cols = ("name", "py_ver", "size", "sovereign", "pkgs")
+        cols = ("name", "version", "py_ver", "size", "sovereign", "pkgs")
         self.mvenv_tree = ttk.Treeview(
             tree_frame, columns=cols, show="headings", selectmode="browse"
         )
         self.mvenv_tree.heading("name", text="MVenv Name")
+        self.mvenv_tree.heading("version", text="Version")
         self.mvenv_tree.heading("py_ver", text="Python")
         self.mvenv_tree.heading("size", text="Disk Size")
         self.mvenv_tree.heading("sovereign", text="Sovereign")
         self.mvenv_tree.heading("pkgs", text="Packages")
 
-        self.mvenv_tree.column("name", width=160)
-        self.mvenv_tree.column("py_ver", width=90)
-        self.mvenv_tree.column("size", width=80)
-        self.mvenv_tree.column("sovereign", width=70)
-        self.mvenv_tree.column("pkgs", width=70)
+        self.mvenv_tree.column("name", width=140)
+        self.mvenv_tree.column("version", width=70)
+        self.mvenv_tree.column("py_ver", width=85)
+        self.mvenv_tree.column("size", width=75)
+        self.mvenv_tree.column("sovereign", width=65)
+        self.mvenv_tree.column("pkgs", width=65)
 
         tree_scroll = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.mvenv_tree.yview)
         self.mvenv_tree.configure(yscrollcommand=tree_scroll.set)
@@ -128,8 +139,13 @@ class MvenvManagerPanel(_FrameBase):
 
         self.mvenv_tree.bind("<<TreeviewSelect>>", self._on_mvenv_selected)
 
-        pkg_frame = ttk.LabelFrame(paned, text="Installed Packages", padding=8)
+        pkg_frame = ttk.LabelFrame(paned, text="Installed Packages & Linked Apps", padding=8)
         paned.add(pkg_frame, weight=2)
+
+        self.linked_apps_var = tk.StringVar(value="Linked Apps: (select an mvenv)")
+        ttk.Label(pkg_frame, textvariable=self.linked_apps_var, wraplength=280).pack(
+            fill=tk.X, pady=(0, 6)
+        )
 
         self.pkg_listbox = tk.Listbox(pkg_frame, font=("Consolas", 9))
         pkg_scroll = ttk.Scrollbar(pkg_frame, command=self.pkg_listbox.yview)
@@ -148,7 +164,14 @@ class MvenvManagerPanel(_FrameBase):
                 "",
                 tk.END,
                 iid=r.name,
-                values=(r.name, r.python_version, size_mb, sov_str, len(r.packages)),
+                values=(
+                    r.name,
+                    getattr(r, "version", "1.0.0"),
+                    r.python_version,
+                    size_mb,
+                    sov_str,
+                    len(r.packages),
+                ),
             )
 
     def _on_mvenv_selected(self, event: Any) -> None:
@@ -159,6 +182,19 @@ class MvenvManagerPanel(_FrameBase):
         name = sel[0]
         rec = next((r for r in self._local_mvenvs if r["name"] == name), None)
         self.pkg_listbox.delete(0, tk.END)
+        if self.linked_apps_callback is not None:
+            try:
+                apps = self.linked_apps_callback(name)
+                self.linked_apps_var.set(
+                    f"Linked Apps ({len(apps)}): {', '.join(apps) if apps else 'none'}"
+                )
+            except Exception:
+                self.linked_apps_var.set("Linked Apps: unavailable")
+        else:
+            meta_apps = (rec or {}).get("metadata", {}).get("compatibleApps", [])
+            self.linked_apps_var.set(
+                f"Configured Apps: {', '.join(meta_apps) if meta_apps else 'standalone'}"
+            )
         if rec:
             for p in sorted(rec.get("packages", [])):
                 self.pkg_listbox.insert(tk.END, p)
@@ -187,6 +223,184 @@ class MvenvManagerPanel(_FrameBase):
                 self._safe_after(
                     0, lambda: messagebox.showerror("Creation Error", err_msg, parent=parent_win)
                 )
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _define_shared_config_dialog(self) -> None:
+        from tkinter import filedialog
+        import json
+
+        parent_win = self.winfo_toplevel()
+        diag = tk.Toplevel(parent_win)
+        diag.title("Define Shared MVenv Configuration")
+        diag.geometry("500x480")
+        diag.transient(parent_win)
+        diag.grab_set()
+
+        frame = ttk.Frame(diag, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        fields: Dict[str, tk.StringVar] = {
+            "name": tk.StringVar(value="auracore"),
+            "version": tk.StringVar(value="1.0.0"),
+            "description": tk.StringVar(value="Shared AuraCore Python runtime"),
+            "pythonVersion": tk.StringVar(value=">=3.12,<3.15"),
+            "preferredPython": tk.StringVar(value="3.12"),
+            "packages": tk.StringVar(value="pydantic httpx pyyaml"),
+            "constraints": tk.StringVar(value=""),
+            "compatibleApps": tk.StringVar(value="auracode aurarouter auraseed aurasprout"),
+        }
+        row = 0
+        for label_text, key in [
+            ("MVenv Name:", "name"),
+            ("Version:", "version"),
+            ("Description:", "description"),
+            ("Python Spec:", "pythonVersion"),
+            ("Preferred Python:", "preferredPython"),
+            ("Packages (space-sep):", "packages"),
+            ("Constraints (space-sep):", "constraints"),
+            ("Compatible Apps:", "compatibleApps"),
+        ]:
+            ttk.Label(frame, text=label_text).grid(row=row, column=0, sticky=tk.W, pady=3)
+            ttk.Entry(frame, textvariable=fields[key], width=42).grid(
+                row=row, column=1, sticky=tk.EW, pady=3, padx=(8, 0)
+            )
+            row += 1
+        frame.columnconfigure(1, weight=1)
+
+        sov_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frame, text="Sovereign (host-isolated)", variable=sov_var).grid(
+            row=row, column=1, sticky=tk.W, pady=6
+        )
+        row += 1
+
+        def build_payload() -> Dict[str, Any]:
+            return MvenvManager.build_profile_config(
+                name=fields["name"].get().strip(),
+                version=fields["version"].get().strip() or "1.0.0",
+                description=fields["description"].get().strip(),
+                python_version=fields["pythonVersion"].get().strip() or None,
+                preferred_python=fields["preferredPython"].get().strip() or None,
+                sovereign=bool(sov_var.get()),
+                packages=[p for p in fields["packages"].get().split() if p.strip()],
+                constraints=[c for c in fields["constraints"].get().split() if c.strip()],
+                compatible_apps=[a for a in fields["compatibleApps"].get().split() if a.strip()],
+            )
+
+        def export_yaml() -> None:
+            payload = build_payload()
+            out_path = filedialog.asksaveasfilename(
+                parent=diag,
+                title="Save Shared MVenv Profile",
+                defaultextension=".yaml",
+                initialfile=f"{payload['name']}.yaml",
+                filetypes=[("YAML Profile", "*.yaml"), ("JSON Profile", "*.json")],
+            )
+            if not out_path:
+                return
+            from pathlib import Path
+
+            target = Path(out_path)
+            if target.suffix.lower() == ".json":
+                target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            else:
+                lines = [
+                    f"name: {json.dumps(payload['name'])}",
+                    f"version: {json.dumps(payload['version'])}",
+                    f"sovereign: {'true' if payload['sovereign'] else 'false'}",
+                ]
+                for k in ("description", "pythonVersion", "preferredPython"):
+                    if payload.get(k):
+                        lines.append(f"{k}: {json.dumps(payload[k])}")
+                for k in ("constraints", "packages", "compatibleApps"):
+                    if payload.get(k):
+                        lines.append(f"{k}:")
+                        for item in payload[k]:
+                            lines.append(f"  - {json.dumps(item)}")
+                target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            self._emit_status(f"Saved shared MVenv config to {target}", 100)
+
+        def create_or_update() -> None:
+            payload = build_payload()
+            diag.destroy()
+            self._emit_status(f"Applying shared MVenv '{payload['name']}'...", 25)
+
+            def worker() -> None:
+                try:
+                    existing = self.mvenv_mgr.get_venv(payload["name"])
+                    if existing:
+                        self.mvenv_mgr.update_venv(
+                            payload["name"],
+                            packages=payload.get("packages"),
+                            constraints=payload.get("constraints"),
+                            version=payload["version"],
+                            metadata_updates={"compatibleApps": payload.get("compatibleApps", [])},
+                        )
+                    else:
+                        req = MvenvCreateRequest(
+                            name=payload["name"],
+                            packages=payload.get("packages"),
+                            sovereign=payload["sovereign"],
+                            python_spec=payload.get("preferredPython") or payload.get("pythonVersion"),
+                            version=payload["version"],
+                            tags={"compatibleApps": payload.get("compatibleApps", [])},
+                        )
+                        self.mvenv_mgr.create_venv(req)
+                    self._emit_status(f"Shared MVenv '{payload['name']}' ready.", 100)
+                    self._safe_after(0, self.refresh_mvenvs)
+                    self._safe_after(0, self._notify_changed)
+                except Exception as exc:
+                    self._emit_status(f"Failed: {exc}", 0)
+                    err = str(exc)
+                    self._safe_after(0, lambda: messagebox.showerror("Error", err, parent=parent_win))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        btn_row = ttk.Frame(frame)
+        btn_row.grid(row=row, column=0, columnspan=2, sticky=tk.E, pady=(12, 0))
+        ttk.Button(btn_row, text="Export YAML/JSON...", command=export_yaml).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+        ttk.Button(btn_row, text="Create / Update Local MVenv", command=create_or_update).pack(
+            side=tk.LEFT
+        )
+
+    def _upgrade_packages_dialog(self) -> None:
+        sel = self.mvenv_tree.selection()
+        if not sel:
+            return
+        name = sel[0]
+        parent_win = self.winfo_toplevel()
+        pkgs_str = simpledialog.askstring(
+            "Install / Upgrade Packages",
+            f"Enter space-separated packages to install/upgrade in '{name}':",
+            parent=parent_win,
+        )
+        if not pkgs_str or not pkgs_str.strip():
+            return
+        pkgs = [p.strip() for p in pkgs_str.split() if p.strip()]
+        ver_str = simpledialog.askstring(
+            "MVenv Version",
+            f"Optional new version tag for '{name}' (leave blank to keep current):",
+            parent=parent_win,
+        )
+        self._emit_status(f"Updating packages in '{name}'...", 30)
+
+        def worker() -> None:
+            try:
+                self.mvenv_mgr.update_venv(
+                    name,
+                    packages=pkgs,
+                    version=ver_str.strip() if ver_str and ver_str.strip() else None,
+                    upgrade=True,
+                )
+                self._emit_status(f"Updated '{name}' successfully.", 100)
+                self._safe_after(0, self.refresh_mvenvs)
+                self._safe_after(0, self._notify_changed)
+            except Exception as exc:
+                self._emit_status(f"Package update failed: {exc}", 0)
+                err = str(exc)
+                self._safe_after(0, lambda: messagebox.showerror("Update Error", err, parent=parent_win))
 
         threading.Thread(target=worker, daemon=True).start()
 

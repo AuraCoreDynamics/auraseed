@@ -20,6 +20,7 @@ class MvenvRecord:
     size_bytes: int = 0
     is_sovereign: bool = True
     bundle_hash: Optional[str] = None
+    version: str = "1.0.0"
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -44,6 +45,11 @@ class MvenvRecord:
                 else data.get("isSovereign", True)
             ),
             bundle_hash=data.get("bundle_hash") or data.get("bundleHash"),
+            version=str(
+                data.get("version")
+                or (data.get("metadata") or {}).get("profileVersion")
+                or "1.0.0"
+            ),
             metadata=dict(data.get("metadata") or {}),
         )
 
@@ -64,6 +70,7 @@ class MvenvCreateRequest:
     tags: Optional[Dict[str, Any]] = None
     python_spec: Optional[str] = None
     adapter: str = "all"
+    version: str = "1.0.0"
 
 
 @dataclass
