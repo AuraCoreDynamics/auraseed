@@ -590,13 +590,14 @@ class MvenvManager:
                 existing = self.catalog.get_record(safe_name)
                 if existing:
                     return existing
-                raise FileExistsError(f"Environment directory already exists: {dest_dir}")
+                if not any(dest_dir.iterdir()):
+                    shutil.rmtree(dest_dir, ignore_errors=True)
+                else:
+                    raise FileExistsError(f"Environment directory already exists: {dest_dir}")
             else:
                 shutil.rmtree(dest_dir, ignore_errors=True)
 
-        dest_dir.mkdir(parents=True, exist_ok=True)
-
-        # 1. Resolve base interpreter
+        # 1. Resolve base interpreter BEFORE creating dest_dir so failed discovery never leaves an orphan
         if req.base_python:
             base_candidate = Path(req.base_python)
             if not base_candidate.exists():
@@ -667,9 +668,14 @@ class MvenvManager:
                     capabilities=target_env.capabilities,
                 )
 
-        # 2. Seed venv scaffold
-        seeder = SovereignVenvEngine()
-        seeder.create_venv(target_env, dest_dir)
+        # 2. Seed venv scaffold (clean up dest_dir if seeding fails)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            seeder = SovereignVenvEngine()
+            seeder.create_venv(target_env, dest_dir)
+        except Exception:
+            shutil.rmtree(dest_dir, ignore_errors=True)
+            raise
 
         # 3. Sovereign isolation (if requested)
         actual_sovereign = False
