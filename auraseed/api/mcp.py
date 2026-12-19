@@ -346,6 +346,93 @@ class AuraSeedMcpServer:
                     "required": ["name"],
                 },
             },
+            {
+                "name": "auraseed_mvenv_diagnostics",
+                "description": (
+                    "Return runtime diagnostics snapshot (backend kind/path/version, "
+                    "uv_cache_dir, cache_same_volume, active_index_source, warnings, and per-profile summaries)."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "offline": {
+                            "type": "boolean",
+                            "description": "If true, evaluate index tier resolution in offline mode.",
+                            "default": False,
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
+                    },
+                },
+            },
+            {
+                "name": "auraseed_mvenv_generations",
+                "description": "Return the generational MVenv ledger (registry.json) for a profile.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Profile name."},
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
+                    },
+                    "required": ["name"],
+                },
+            },
+            {
+                "name": "auraseed_mvenv_rollback",
+                "description": "Roll back a profile's active generation to a retired generation.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Profile name."},
+                        "target_generation_id": {
+                            "type": "string",
+                            "description": "Optional specific retired generation ID to roll back to.",
+                        },
+                        "smoke_imports": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional module names to smoke-import before promotion.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
+                    },
+                    "required": ["name"],
+                },
+            },
+            {
+                "name": "auraseed_mvenv_gc",
+                "description": "Garbage-collect retired/failed/tombstoned MVenv generations for one or all profiles.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Optional profile name; omit to sweep all profiles.",
+                        },
+                        "retain_retired_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Optional number of retired generations to retain.",
+                        },
+                        "blocking": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Wait for per-profile lock instead of skipping busy profiles.",
+                        },
+                        "root": {
+                            "type": "string",
+                            "description": "Optional custom mvenv catalog root directory.",
+                        },
+                    },
+                },
+            },
         ]
 
     def list_tools(self) -> List[Dict[str, Any]]:
@@ -574,6 +661,67 @@ class AuraSeedMcpServer:
             cli = ["mvenv", "delete", str(name), "--json"]
             if root:
                 cli.extend(["--root", str(root)])
+            return cli, timeout
+
+        if tool_name == "auraseed_mvenv_diagnostics":
+            cli = ["mvenv", "diagnostics"]
+            if args.get("offline"):
+                cli.append("--offline")
+            if root:
+                cli.extend(["--root", str(root)])
+            cli.append("--json")
+            return cli, timeout
+
+        if tool_name == "auraseed_mvenv_generations":
+            name = args.get("name")
+            if not name or not str(name).strip():
+                raise ValueError("Missing required argument 'name'.")
+            cli = ["mvenv", "generations", str(name)]
+            if root:
+                cli.extend(["--root", str(root)])
+            cli.append("--json")
+            return cli, timeout
+
+        if tool_name == "auraseed_mvenv_rollback":
+            name = args.get("name")
+            if not name or not str(name).strip():
+                raise ValueError("Missing required argument 'name'.")
+            cli = ["mvenv", "rollback", str(name)]
+            if args.get("target_generation_id"):
+                cli.extend(["--to", str(args["target_generation_id"])])
+            smoke_imports = args.get("smoke_imports") or []
+            if smoke_imports:
+                if not isinstance(smoke_imports, list) or any(
+                    not isinstance(m, str) or m.strip().startswith("-") for m in smoke_imports
+                ):
+                    raise ValueError(
+                        "'smoke_imports' must be a list of module names without leading '-' flags."
+                    )
+                for mod in smoke_imports:
+                    cli.extend(["--smoke-import", mod])
+            if root:
+                cli.extend(["--root", str(root)])
+            cli.append("--json")
+            return cli, timeout
+
+        if tool_name == "auraseed_mvenv_gc":
+            cli = ["mvenv", "gc"]
+            if args.get("name"):
+                cli.append(str(args["name"]))
+            retain_retired = args.get("retain_retired_count")
+            if retain_retired is not None:
+                if (
+                    isinstance(retain_retired, bool)
+                    or not isinstance(retain_retired, int)
+                    or retain_retired < 0
+                ):
+                    raise ValueError("'retain_retired_count' must be a non-negative integer.")
+                cli.extend(["--retain-retired", str(retain_retired)])
+            if args.get("blocking"):
+                cli.append("--blocking")
+            if root:
+                cli.extend(["--root", str(root)])
+            cli.append("--json")
             return cli, timeout
 
         raise KeyError(f"Unknown MCP tool: {tool_name}")

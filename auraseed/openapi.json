@@ -3,7 +3,7 @@
   "info": {
     "title": "AuraSeed Server API",
     "description": "Independent specification for AuraSeed runtime discovery, capability probing, MCP bridge, and managed virtual environment (mvenv) servers.",
-    "version": "1.2.1"
+    "version": "1.3.0"
   },
   "servers": [
     {
@@ -511,6 +511,236 @@
         }
       }
     },
+    "/api/v1/mvenvs/diagnostics": {
+      "get": {
+        "summary": "Runtime Diagnostics Snapshot",
+        "description": "Returns Contract 4.3 runtime diagnostics including active package backend, index tier, uv cache volume parity, warnings, and per-profile generation summaries.",
+        "parameters": [
+          {
+            "name": "offline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime diagnostics snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeDiagnosticsSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mvenvs/gc": {
+      "post": {
+        "summary": "Garbage-Collect MVenv Generations",
+        "description": "Sweeps stale retired, failed, and tombstoned generations across all profiles or a single specified profile.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GcRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Garbage collection results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GcResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid GC request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mvenvs/{name}/generations": {
+      "get": {
+        "summary": "List Profile Generations",
+        "description": "Returns Contract 4.2 generational ledger (registry.json) for the specified profile.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile generation registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileGenerationRegistry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid profile name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Generation registry not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mvenvs/{name}/rollback": {
+      "post": {
+        "summary": "Rollback Profile Generation",
+        "description": "Rolls back the profile's active generation to a target retired generation or the most recently retired generation.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rollback completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationBuildResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rollback request or failed smoke import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Profile registry or target generation interpreter not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Profile lock busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mvenvs/{name}/gc": {
+      "post": {
+        "summary": "Garbage-Collect Named Profile Generations",
+        "description": "Sweeps stale retired, failed, and tombstoned generations for the specified profile.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GcRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Garbage collection results for the profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GcResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid GC request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/mcp": {
       "post": {
         "summary": "Streamable HTTP MCP Endpoint",
@@ -747,6 +977,203 @@
             "items": { "type": "string" }
           },
           "reclaimed_bytes": { "type": "integer" }
+        }
+      },
+      "GenerationRecord": {
+        "type": "object",
+        "required": [
+          "generation_id",
+          "path",
+          "state",
+          "lock_sha256",
+          "apps",
+          "backend",
+          "index_source",
+          "created_at_ms",
+          "gc_deferred",
+          "hash_enforced",
+          "lock_mode"
+        ],
+        "properties": {
+          "generation_id": { "type": "string" },
+          "path": { "type": "string" },
+          "state": {
+            "type": "string",
+            "enum": ["staging", "verified", "active", "retired", "failed", "tombstoned"]
+          },
+          "lock_sha256": { "type": "string" },
+          "apps": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "backend": { "type": "string" },
+          "index_source": { "type": "string" },
+          "created_at_ms": { "type": "integer" },
+          "promoted_at_ms": { "type": "integer", "nullable": true },
+          "retired_at_ms": { "type": "integer", "nullable": true },
+          "gc_deferred": { "type": "boolean" },
+          "last_gc_error": { "type": "string", "nullable": true },
+          "hash_enforced": { "type": "boolean" },
+          "lock_mode": { "type": "string" }
+        }
+      },
+      "ProfileGenerationRegistry": {
+        "type": "object",
+        "required": [
+          "schema_version",
+          "profile_name",
+          "active_generation_id",
+          "retain_retired_count",
+          "generations"
+        ],
+        "properties": {
+          "schema_version": { "type": "integer" },
+          "profile_name": { "type": "string" },
+          "active_generation_id": { "type": "string", "nullable": true },
+          "retain_retired_count": { "type": "integer" },
+          "generations": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GenerationRecord"
+            }
+          }
+        }
+      },
+      "ProfileDiagnosticsSummary": {
+        "type": "object",
+        "required": [
+          "profile_name",
+          "active_generation_id",
+          "retired_count",
+          "tombstoned_count",
+          "gc_deferred_count",
+          "relink_drift",
+          "hash_enforced",
+          "lock_mode"
+        ],
+        "properties": {
+          "profile_name": { "type": "string" },
+          "active_generation_id": { "type": "string", "nullable": true },
+          "retired_count": { "type": "integer" },
+          "tombstoned_count": { "type": "integer" },
+          "gc_deferred_count": { "type": "integer" },
+          "relink_drift": { "type": "integer" },
+          "hash_enforced": { "type": "boolean" },
+          "lock_mode": { "type": "string" }
+        }
+      },
+      "RuntimeDiagnosticsSnapshot": {
+        "type": "object",
+        "required": [
+          "backend_kind",
+          "backend_path",
+          "backend_version",
+          "uv_cache_dir",
+          "cache_same_volume",
+          "active_index_source",
+          "active_index_url",
+          "warnings",
+          "profiles"
+        ],
+        "properties": {
+          "backend_kind": { "type": "string" },
+          "backend_path": { "type": "string", "nullable": true },
+          "backend_version": { "type": "string", "nullable": true },
+          "uv_cache_dir": { "type": "string" },
+          "cache_same_volume": { "type": "boolean" },
+          "active_index_source": { "type": "string" },
+          "active_index_url": { "type": "string", "nullable": true },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileDiagnosticsSummary"
+            }
+          }
+        }
+      },
+      "GcResult": {
+        "type": "object",
+        "required": ["profile_name", "deleted", "deferred", "skipped_busy", "errors"],
+        "properties": {
+          "profile_name": { "type": "string" },
+          "deleted": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "deferred": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "skipped_busy": { "type": "boolean" },
+          "errors": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      },
+      "GcRequest": {
+        "type": "object",
+        "properties": {
+          "profile_name": { "type": "string", "nullable": true },
+          "retain_retired_count": { "type": "integer", "minimum": 0, "nullable": true },
+          "blocking": { "type": "boolean", "default": false }
+        }
+      },
+      "GcResponse": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GcResult"
+            }
+          }
+        }
+      },
+      "RollbackRequest": {
+        "type": "object",
+        "properties": {
+          "target_generation_id": { "type": "string", "nullable": true },
+          "smoke_imports": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "GenerationBuildResult": {
+        "type": "object",
+        "required": [
+          "profile_name",
+          "generation",
+          "python_path",
+          "action",
+          "lock_sha256",
+          "hash_enforced",
+          "lock_mode",
+          "warnings",
+          "gc_result"
+        ],
+        "properties": {
+          "profile_name": { "type": "string" },
+          "generation": { "$ref": "#/components/schemas/GenerationRecord" },
+          "python_path": { "type": "string" },
+          "action": { "type": "string" },
+          "lock_sha256": { "type": "string" },
+          "hash_enforced": { "type": "boolean" },
+          "lock_mode": { "type": "string" },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "gc_result": {
+            "allOf": [{ "$ref": "#/components/schemas/GcResult" }],
+            "nullable": true
+          }
         }
       },
       "ErrorResponse": {
