@@ -5,6 +5,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from auraseed.provision.resolver import gateway_beacon_path, read_gateway_beacon
+
 _LOG = logging.getLogger(__name__)
 
 
@@ -21,6 +23,8 @@ class GridContext:
     cell_id: Optional[str] = None
     mvenv_root: Optional[str] = None
     config_source: Optional[str] = None
+    gateway_index_url: Optional[str] = None
+    gateway_health_url: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -84,5 +88,17 @@ def detect_grid() -> Optional[GridContext]:
                     )
             except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 _LOG.debug("Skipping unreadable appsettings candidate %s: %s", candidate, exc)
+
+    # 3. Check shared host AuraCore runtime gateway.json beacon
+    beacon_path = gateway_beacon_path()
+    beacon = read_gateway_beacon(beacon_path)
+    if beacon is not None:
+        return GridContext(
+            is_on_grid=True,
+            cell_id=beacon.cell_id or "default-cell",
+            config_source=str(beacon_path),
+            gateway_index_url=beacon.simple_index_url,
+            gateway_health_url=beacon.health_url,
+        )
 
     return None
