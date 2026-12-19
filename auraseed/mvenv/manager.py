@@ -11,7 +11,7 @@ import platform
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Callable, Dict, Any, List, Optional
+from typing import Callable, Dict, Any, List, Optional, Sequence
 from datetime import datetime, timezone
 
 from auraseed._win32 import windowless_creationflags
@@ -34,12 +34,24 @@ from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.artifacts import generate_launchers
 from auraseed.registry.manager import RegistryManager
 from auraseed.mvenv.models import (
+    GenerationRecord,
     MvenvRecord,
     MvenvCreateRequest,
     MvenvBundleMetadata,
     MvenvProvenance,
+    ProfileDiagnosticsSummary,
+    ProfileGenerationRegistry,
+    RuntimeDiagnosticsSnapshot,
 )
 from auraseed.mvenv.catalog import MvenvCatalog
+from auraseed.mvenv.generations import (
+    GcResult,
+    GenerationBuildResult,
+    GenerationalMvenvEngine,
+    OnRelinkCallback,
+)
+from auraseed.provision.backend import IndexSpec, PackageBackend, discover_package_backend
+from auraseed.provision.resolver import IndexResolver, runtime_diagnostics
 
 _LOG = logging.getLogger(__name__)
 
@@ -50,9 +62,189 @@ class MvenvManager:
     Works standalone or as an integrated service within AuraGrid.
     """
 
-    def __init__(self, root_path: Optional[Path] = None):
+    def __init__(
+        self,
+        root_path: Optional[Path] = None,
+        backend: Optional[PackageBackend] = None,
+        index_resolver: Optional[IndexResolver] = None,
+        retain_retired_count: int = 1,
+    ):
         self.root_path = self._resolve_root_path(root_path)
         self.catalog = MvenvCatalog(self.root_path)
+        self._backend: Optional[PackageBackend] = backend
+        self._index_resolver: Optional[IndexResolver] = index_resolver
+        self.retain_retired_count: int = max(0, int(retain_retired_count))
+
+    def _get_backend(self) -> PackageBackend:
+        if self._backend is None:
+            self._backend = discover_package_backend()
+        return self._backend
+
+    def _get_index_resolver(self) -> IndexResolver:
+        if self._index_resolver is None:
+            self._index_resolver = IndexResolver()
+        return self._index_resolver
+
+    def _get_generational_engine(self) -> GenerationalMvenvEngine:
+        return GenerationalMvenvEngine(
+            self.root_path,
+            self._get_backend(),
+            retain_retired_count=self.retain_retired_count,
+        )
+
+    def _sync_catalog_record(self, profile_name: str) -> None:
+        profile_dir = (self.root_path / profile_name).resolve()
+        rec = self.catalog._load_record_from_dir(profile_name, profile_dir)
+        if rec is not None:
+            self.catalog.save_record(rec)
+
+    def build_generation(
+        self,
+        profile_name: str,
+        *,
+        requirements: Sequence[str],
+        apps: Sequence[str] = (),
+        constraints: Sequence[str] = (),
+        editable_projects: Sequence[Path] = (),
+        smoke_imports: Sequence[str] = (),
+        index: Optional[IndexSpec] = None,
+        precompiled_lock_file: Optional[Path] = None,
+        base_python: Optional[str | Path] = None,
+        require_hashes: bool = True,
+        only_binary_all: bool = False,
+        on_relink: Optional[OnRelinkCallback] = None,
+        retain_retired_count: Optional[int] = None,
+        run_gc: bool = True,
+        offline: Optional[bool] = None,
+    ) -> GenerationBuildResult:
+        """Build, verify, smoke-test, and transactionally promote a profile generation."""
+        effective_index = index
+        if effective_index is None:
+            resolved_index = self._get_index_resolver().resolve(offline=offline)
+            effective_index = resolved_index.to_index_spec(only_binary_all=only_binary_all)
+
+        resolved_base: Optional[Path] = None
+        if base_python is not None:
+            base_candidate = Path(base_python)
+            if not base_candidate.exists():
+                raise FileNotFoundError(f"Base Python executable not found: {base_python}")
+            resolved_base = self._resolve_base_python_exe(base_candidate)
+
+        result = self._get_generational_engine().build_generation(
+            profile_name,
+            requirements=requirements,
+            apps=apps,
+            constraints=constraints,
+            editable_projects=editable_projects,
+            smoke_imports=smoke_imports,
+            index=effective_index,
+            precompiled_lock_file=precompiled_lock_file,
+            base_python=resolved_base,
+            require_hashes=require_hashes,
+            only_binary_all=only_binary_all,
+            on_relink=on_relink,
+            retain_retired_count=retain_retired_count,
+            run_gc=run_gc,
+        )
+        self._sync_catalog_record(profile_name)
+        return result
+
+    def promote_generation(
+        self,
+        profile_name: str,
+        generation_id: str,
+        *,
+        on_relink: Optional[OnRelinkCallback] = None,
+    ) -> GenerationRecord:
+        """Promote an existing verified or retired generation and update the catalog."""
+        record = self._get_generational_engine().promote_generation(
+            profile_name,
+            generation_id,
+            on_relink=on_relink,
+        )
+        self._sync_catalog_record(profile_name)
+        return record
+
+    def rollback_generation(
+        self,
+        profile_name: str,
+        target_generation_id: Optional[str] = None,
+        *,
+        smoke_imports: Sequence[str] = (),
+        on_relink: Optional[OnRelinkCallback] = None,
+    ) -> GenerationBuildResult:
+        """Roll back a profile to a retired generation and update the catalog."""
+        result = self._get_generational_engine().rollback_generation(
+            profile_name,
+            target_generation_id=target_generation_id,
+            smoke_imports=smoke_imports,
+            on_relink=on_relink,
+        )
+        self._sync_catalog_record(profile_name)
+        return result
+
+    def list_generations(self, profile_name: str) -> Optional[ProfileGenerationRegistry]:
+        """Return the generational registry ledger for ``profile_name``, or ``None``."""
+        return self._get_generational_engine().list_generations(profile_name)
+
+    def gc_generations(
+        self,
+        profile_name: Optional[str] = None,
+        *,
+        retain_retired_count: Optional[int] = None,
+        blocking: bool = False,
+    ) -> List[GcResult]:
+        """Garbage-collect stale generations for one profile or all generational profiles."""
+        engine = self._get_generational_engine()
+        if profile_name is not None:
+            return [
+                engine.gc_generations(
+                    profile_name,
+                    retain_retired_count=retain_retired_count,
+                    blocking=blocking,
+                )
+            ]
+        if retain_retired_count is None:
+            return engine.gc_all_profiles(blocking=blocking)
+        if not self.root_path.is_dir():
+            return []
+        results: List[GcResult] = []
+        for child in sorted(self.root_path.iterdir()):
+            if (
+                child.is_dir()
+                and not child.name.startswith(".")
+                and (child / "registry.json").is_file()
+            ):
+                results.append(
+                    engine.gc_generations(
+                        child.name,
+                        retain_retired_count=retain_retired_count,
+                        blocking=blocking,
+                    )
+                )
+        return results
+
+    def get_runtime_diagnostics(
+        self,
+        *,
+        offline: Optional[bool] = None,
+        relink_drift_by_profile: Optional[Dict[str, int]] = None,
+    ) -> RuntimeDiagnosticsSnapshot:
+        """Build a Contract 4.3 runtime diagnostics snapshot for this MVenv root."""
+        summaries: List[ProfileDiagnosticsSummary] = (
+            self._get_generational_engine().list_profile_summaries()
+        )
+        if relink_drift_by_profile:
+            for summary in summaries:
+                if summary.profile_name in relink_drift_by_profile:
+                    summary.relink_drift = int(relink_drift_by_profile[summary.profile_name])
+        return runtime_diagnostics(
+            self.root_path,
+            resolver=self._get_index_resolver(),
+            backend=self._get_backend(),
+            profiles=summaries,
+            offline=offline,
+        )
 
     @staticmethod
     def _resolve_root_path(explicit_path: Optional[Path]) -> Path:

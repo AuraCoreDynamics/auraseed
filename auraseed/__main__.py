@@ -3,6 +3,7 @@ import json
 import platform
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
@@ -26,6 +27,7 @@ from auraseed.grid.mas_runner import run_as_mas
 from auraseed.models import DiscoveredEnvironment, SeedManifest
 from auraseed.mvenv.manager import MvenvManager
 from auraseed.mvenv.models import MvenvCreateRequest
+from auraseed.provision.backend import IndexSpec
 from auraseed.seed.artifacts import generate_launchers, write_seed_manifest
 from auraseed.seed.isolation import HostIsolationEngine
 from auraseed.seed.sovereign import SovereignVenvEngine
@@ -71,6 +73,20 @@ def _split_exec_args(raw_args: List[str]):
             continue
         return pre, raw_args[i:]
     return pre, []
+
+
+def _generation_build_result_to_dict(res) -> dict:
+    return {
+        "profile_name": res.profile_name,
+        "generation": res.generation.to_dict(),
+        "python_path": res.python_path,
+        "action": res.action,
+        "lock_sha256": res.lock_sha256,
+        "hash_enforced": bool(res.hash_enforced),
+        "lock_mode": res.lock_mode,
+        "warnings": list(res.warnings),
+        "gc_result": asdict(res.gc_result) if res.gc_result is not None else None,
+    }
 
 
 def _parse_csv_flags(raw_values: Optional[List[str]]) -> Optional[List[str]]:
@@ -429,6 +445,132 @@ def handle_mvenv_cli(args: List[str]) -> int:
     p_merge.add_argument("--root", type=str, help="Custom mvenv root directory")
     p_merge.add_argument("--json", action="store_true", help="Output as JSON")
 
+    # generations
+    p_generations = subparsers.add_parser(
+        "generations", help="List generational MVenv ledger entries (registry.json) for a profile"
+    )
+    p_generations.add_argument("name", help="Profile name")
+    p_generations.add_argument("--root", type=str, help="Custom mvenv root directory")
+    p_generations.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # build-gen
+    p_build_gen = subparsers.add_parser(
+        "build-gen", help="Build, verify, and promote an immutable MVenv generation"
+    )
+    p_build_gen.add_argument("name", help="Profile name")
+    p_build_gen.add_argument(
+        "--req",
+        dest="req",
+        action="append",
+        default=[],
+        help="Package requirement specifier (repeatable)",
+    )
+    p_build_gen.add_argument(
+        "--app",
+        dest="app",
+        action="append",
+        default=[],
+        help="Compatible application identifier (repeatable)",
+    )
+    p_build_gen.add_argument(
+        "--constraint",
+        dest="constraint",
+        action="append",
+        default=[],
+        help="Constraint specifier (repeatable)",
+    )
+    p_build_gen.add_argument(
+        "--smoke-import",
+        dest="smoke_import",
+        action="append",
+        default=[],
+        help="Module name to smoke-import before promotion (repeatable)",
+    )
+    p_build_gen.add_argument(
+        "--editable",
+        dest="editable",
+        action="append",
+        default=[],
+        help="Local editable project path installed in phase 2 (repeatable)",
+    )
+    p_build_gen.add_argument("--lock-file", dest="lock_file", help="Precompiled lockfile path")
+    p_build_gen.add_argument("--wheelhouse", help="Offline local wheelhouse directory")
+    p_build_gen.add_argument("--base", help="Base Python executable path")
+    p_build_gen.add_argument(
+        "--offline", action="store_true", help="Disable upstream_index resolution"
+    )
+    p_build_gen.add_argument(
+        "--no-require-hashes",
+        dest="no_require_hashes",
+        action="store_true",
+        help="Disable hash enforcement on lockfile compile/sync",
+    )
+    p_build_gen.add_argument(
+        "--only-binary-all",
+        dest="only_binary_all",
+        action="store_true",
+        help="Restrict installation to binary wheels (--only-binary :all:)",
+    )
+    p_build_gen.add_argument(
+        "--retain-retired",
+        dest="retain_retired",
+        type=int,
+        default=None,
+        help="Number of retired generations to retain during GC",
+    )
+    p_build_gen.add_argument(
+        "--no-gc",
+        dest="no_gc",
+        action="store_true",
+        help="Skip lazy GC after promotion",
+    )
+    p_build_gen.add_argument("--root", type=str, help="Custom mvenv root directory")
+    p_build_gen.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # rollback
+    p_rollback = subparsers.add_parser(
+        "rollback", help="Roll back a profile to a retired MVenv generation"
+    )
+    p_rollback.add_argument("name", help="Profile name")
+    p_rollback.add_argument("--to", dest="to", help="Target retired generation ID")
+    p_rollback.add_argument(
+        "--smoke-import",
+        dest="smoke_import",
+        action="append",
+        default=[],
+        help="Module name to smoke-import before rollback promotion (repeatable)",
+    )
+    p_rollback.add_argument("--root", type=str, help="Custom mvenv root directory")
+    p_rollback.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # gc
+    p_gc = subparsers.add_parser(
+        "gc", help="Garbage-collect stale MVenv generations for one profile or all profiles"
+    )
+    p_gc.add_argument("name", nargs="?", default=None, help="Optional profile name")
+    p_gc.add_argument(
+        "--retain-retired",
+        dest="retain_retired",
+        type=int,
+        default=None,
+        help="Number of retired generations to retain",
+    )
+    p_gc.add_argument(
+        "--blocking", action="store_true", help="Wait for per-profile lock instead of skipping"
+    )
+    p_gc.add_argument("--root", type=str, help="Custom mvenv root directory")
+    p_gc.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # diagnostics
+    p_diag = subparsers.add_parser(
+        "diagnostics", help="Show active package backend, index tier, cache volume, and profiles"
+    )
+    p_diag.add_argument(
+        "--offline", action="store_true", help="Evaluate index resolution in offline mode"
+    )
+    p_diag.add_argument("--root", type=str, help="Custom mvenv root directory")
+    p_diag.add_argument("--json", action="store_true", help="Output as JSON")
+
     exec_tail: List[str] = []
     parse_target = args
     if args and args[0] in ("run", "python"):
@@ -703,6 +845,157 @@ def handle_mvenv_cli(args: List[str]) -> int:
             return 0
         except Exception as e:
             print(f"Error merging mvenvs: {e}", file=sys.stderr)
+            return 1
+
+    if parsed.mvenv_cmd == "generations":
+        try:
+            reg = mgr.list_generations(parsed.name)
+        except ValueError as e:
+            print(f"Error reading generations for '{parsed.name}': {e}", file=sys.stderr)
+            return 1
+        if reg is None:
+            print(f"No generation registry found for profile '{parsed.name}'.", file=sys.stderr)
+            return 1
+        if getattr(parsed, "json", False):
+            print(json.dumps(reg.to_dict(), indent=2))
+        else:
+            print(
+                f"Generations for '{reg.profile_name}' "
+                f"(active={reg.active_generation_id}, retain_retired={reg.retain_retired_count}):"
+            )
+            for gid, rec in reg.generations.items():
+                deferred_tag = " [gc_deferred]" if rec.gc_deferred else ""
+                print(
+                    f"  - {gid}  state={rec.state}  backend={rec.backend}  "
+                    f"lock={rec.lock_sha256[:12]}  mode={rec.lock_mode}{deferred_tag}"
+                )
+        return 0
+
+    if parsed.mvenv_cmd == "build-gen":
+        if parsed.retain_retired is not None and parsed.retain_retired < 0:
+            print("Error: --retain-retired must be >= 0.", file=sys.stderr)
+            return 1
+        explicit_index: Optional[IndexSpec] = None
+        if parsed.wheelhouse:
+            wh_dir = Path(parsed.wheelhouse)
+            if not wh_dir.is_dir():
+                print(f"Error: wheelhouse directory not found: {wh_dir}", file=sys.stderr)
+                return 1
+            explicit_index = IndexSpec(
+                source="local_wheelhouse",
+                index_url=None,
+                find_links=wh_dir.resolve(),
+                offline=True,
+                only_binary_all=bool(parsed.only_binary_all),
+            )
+        try:
+            res = mgr.build_generation(
+                parsed.name,
+                requirements=parsed.req,
+                apps=parsed.app,
+                constraints=parsed.constraint,
+                editable_projects=[Path(p) for p in parsed.editable],
+                smoke_imports=parsed.smoke_import,
+                index=explicit_index,
+                precompiled_lock_file=Path(parsed.lock_file) if parsed.lock_file else None,
+                base_python=parsed.base,
+                require_hashes=not parsed.no_require_hashes,
+                only_binary_all=bool(parsed.only_binary_all),
+                retain_retired_count=parsed.retain_retired,
+                run_gc=not parsed.no_gc,
+                offline=True if parsed.offline else None,
+            )
+            if getattr(parsed, "json", False):
+                print(json.dumps(_generation_build_result_to_dict(res), indent=2))
+            else:
+                print(
+                    f"[{res.action}] Profile '{res.profile_name}' -> "
+                    f"{res.generation.generation_id} (mode={res.lock_mode}, "
+                    f"hash_enforced={res.hash_enforced})"
+                )
+                print(f"  Python: {res.python_path}")
+                print(f"  Lock:   {res.lock_sha256}")
+                for warning in res.warnings:
+                    print(f"  Warning: {warning}")
+            return 0
+        except Exception as e:
+            print(f"Error building generation for '{parsed.name}': {e}", file=sys.stderr)
+            return 1
+
+    if parsed.mvenv_cmd == "rollback":
+        try:
+            res = mgr.rollback_generation(
+                parsed.name,
+                target_generation_id=parsed.to,
+                smoke_imports=parsed.smoke_import,
+            )
+            if getattr(parsed, "json", False):
+                print(json.dumps(_generation_build_result_to_dict(res), indent=2))
+            else:
+                print(f"Rolled back profile '{res.profile_name}' -> {res.generation.generation_id}")
+                print(f"  Python: {res.python_path}")
+                print(f"  Lock:   {res.lock_sha256}")
+            return 0
+        except Exception as e:
+            print(f"Error rolling back profile '{parsed.name}': {e}", file=sys.stderr)
+            return 1
+
+    if parsed.mvenv_cmd == "gc":
+        if parsed.retain_retired is not None and parsed.retain_retired < 0:
+            print("Error: --retain-retired must be >= 0.", file=sys.stderr)
+            return 1
+        try:
+            results = mgr.gc_generations(
+                parsed.name,
+                retain_retired_count=parsed.retain_retired,
+                blocking=bool(parsed.blocking),
+            )
+            if getattr(parsed, "json", False):
+                print(json.dumps({"results": [asdict(r) for r in results]}, indent=2))
+            else:
+                if not results:
+                    print("No generational profiles found to garbage-collect.")
+                for r in results:
+                    busy_tag = " [skipped_busy]" if r.skipped_busy else ""
+                    print(
+                        f"GC '{r.profile_name}'{busy_tag}: "
+                        f"deleted={len(r.deleted)}, deferred={len(r.deferred)}"
+                    )
+            return 0
+        except Exception as e:
+            print(f"Error running GC: {e}", file=sys.stderr)
+            return 1
+
+    if parsed.mvenv_cmd == "diagnostics":
+        try:
+            snap = mgr.get_runtime_diagnostics(offline=True if parsed.offline else None)
+            if getattr(parsed, "json", False):
+                print(json.dumps(snap.to_dict(), indent=2))
+            else:
+                print("AuraSeed Runtime Diagnostics:")
+                print(
+                    f"  Backend:      {snap.backend_kind} "
+                    f"(version={snap.backend_version or 'unknown'}, path={snap.backend_path or 'none'})"
+                )
+                print(
+                    f"  Index Tier:   {snap.active_index_source} "
+                    f"(url={snap.active_index_url or 'none'})"
+                )
+                print(f"  UV Cache Dir: {snap.uv_cache_dir} (same_volume={snap.cache_same_volume})")
+                if snap.warnings:
+                    print("  Warnings:")
+                    for w in snap.warnings:
+                        print(f"    - {w}")
+                print(f"  Profiles ({len(snap.profiles)}):")
+                for p in snap.profiles:
+                    print(
+                        f"    - {p.profile_name}: active={p.active_generation_id}, "
+                        f"retired={p.retired_count}, tombstoned={p.tombstoned_count}, "
+                        f"gc_deferred={p.gc_deferred_count}, mode={p.lock_mode}"
+                    )
+            return 0
+        except Exception as e:
+            print(f"Error collecting runtime diagnostics: {e}", file=sys.stderr)
             return 1
 
     return 0
@@ -1007,7 +1300,8 @@ def _print_root_help() -> None:
         "AuraSeed: Sovereign Python runtime discovery & managed virtual environment (mvenv) engine.\n\n"
         "commands:\n"
         "  discover             Discover host Python runtimes & existing mvenvs\n"
-        "  mvenv                Manage sovereign virtual environments (list/create/info/verify/install/run/activate/merge/delete)\n"
+        "  mvenv                Manage sovereign virtual environments (list/create/info/verify/install/run/activate/merge/delete/generations/build-gen/rollback/gc/diagnostics)\n"
+        "  diagnostics          Show active package backend, index tier, cache volume, and profiles\n"
         "  serve                Start the AuraSeed REST + Streamable MCP API server\n"
         "  p2p                  Pull or push mvenv bundles with a peer AuraSeed node\n"
         "  gui                  Launch the standalone AuraSeed MVenv desktop UI\n"
@@ -1061,6 +1355,8 @@ def main() -> int:
             return launch_gui()
         if cmd == "mvenv":
             return handle_mvenv_cli(sys.argv[2:])
+        if cmd == "diagnostics":
+            return handle_mvenv_cli(["diagnostics", *sys.argv[2:]])
         if cmd == "serve":
             return handle_serve_cli(sys.argv[2:])
         if cmd == "p2p":

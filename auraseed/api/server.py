@@ -11,6 +11,7 @@ import shutil
 import tarfile
 import urllib.parse
 import uuid
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -19,8 +20,10 @@ from typing import Any, Callable, Dict, List, Optional
 from auraseed import __version__
 from auraseed.api.mcp import AuraSeedMcpServer
 from auraseed.grid.detector import detect_grid
+from auraseed.mvenv.generations import ProfileLockBusyError
 from auraseed.mvenv.manager import MvenvManager
 from auraseed.mvenv.models import MvenvCreateRequest
+from auraseed.provision.backend import PackageBackendError
 
 _LOG = logging.getLogger(__name__)
 MAX_REQUEST_BODY_BYTES = 256 * 1024 * 1024
@@ -180,6 +183,42 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/mvenv":
             records = [r.to_dict() for r in self.manager.list_venvs()]
             self._send_json(200, {"mvenvs": records, "total": len(records)})
+            return
+
+        # Runtime diagnostics: GET /api/v1/mvenvs/diagnostics (matched before /api/v1/mvenvs/{name}/...)
+        if path == "/api/v1/mvenvs/diagnostics":
+            offline_param: Optional[bool] = None
+            raw_offline = query.get("offline")
+            if raw_offline:
+                val = raw_offline[0].strip().lower()
+                if val in ("1", "true", "yes"):
+                    offline_param = True
+                elif val in ("0", "false", "no"):
+                    offline_param = False
+            try:
+                snap = self.manager.get_runtime_diagnostics(offline=offline_param)
+                self._send_json(200, snap.to_dict())
+            except Exception as ex:
+                self._send_error(500, f"Failed to collect runtime diagnostics: {ex}")
+            return
+
+        # Profile generation ledger: GET /api/v1/mvenvs/{name}/generations
+        if path.startswith("/api/v1/mvenvs/"):
+            raw_parts = path[len("/api/v1/mvenvs/") :].split("/")
+            parts = [urllib.parse.unquote(p) for p in raw_parts]
+            if len(parts) == 2 and parts[0] and parts[1] == "generations":
+                name = parts[0]
+                try:
+                    reg = self.manager.list_generations(name)
+                except ValueError as ex:
+                    self._send_error(400, f"Invalid profile name: {ex}")
+                    return
+                if reg is None:
+                    self._send_error(404, f"Generation registry not found for profile '{name}'.")
+                    return
+                self._send_json(200, reg.to_dict())
+                return
+            self._send_error(404, f"Endpoint not found: {path}")
             return
 
         # Single mvenv inspection: /api/v1/mvenv/{name}
@@ -423,6 +462,132 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                         _LOG.warning(
                             "Failed to remove temporary bundle %s: %s", temp_bundle, cleanup_ex
                         )
+            return
+
+        # GC all or named profile: POST /api/v1/mvenvs/gc (matched before /api/v1/mvenvs/{name}/...)
+        if path == "/api/v1/mvenvs/gc":
+            try:
+                data = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_error(400, "Invalid JSON body.")
+                return
+            if not isinstance(data, dict):
+                self._send_error(400, "Request body must be a JSON object.")
+                return
+
+            profile_name = data.get("profile_name")
+            if profile_name is None:
+                profile_name = data.get("name")
+            if profile_name is not None and not isinstance(profile_name, str):
+                self._send_error(400, "Invalid 'profile_name': must be a string or null.")
+                return
+
+            retain_retired = data.get("retain_retired_count")
+            if retain_retired is not None and (
+                isinstance(retain_retired, bool)
+                or not isinstance(retain_retired, int)
+                or retain_retired < 0
+            ):
+                self._send_error(
+                    400, "Invalid 'retain_retired_count': must be a non-negative integer."
+                )
+                return
+
+            blocking = bool(data.get("blocking", False))
+            try:
+                results = self.manager.gc_generations(
+                    profile_name,
+                    retain_retired_count=retain_retired,
+                    blocking=blocking,
+                )
+                self._send_json(200, {"results": [asdict(r) for r in results]})
+            except ValueError as ex:
+                self._send_error(400, f"Invalid GC request: {ex}")
+            except Exception as ex:
+                self._send_error(500, f"Failed to run GC: {ex}")
+            return
+
+        # Generational profile operations: POST /api/v1/mvenvs/{name}/{rollback|gc}
+        if path.startswith("/api/v1/mvenvs/"):
+            raw_parts = path[len("/api/v1/mvenvs/") :].split("/")
+            parts = [urllib.parse.unquote(p) for p in raw_parts]
+            if len(parts) != 2 or not parts[0] or parts[1] not in ("rollback", "gc"):
+                self._send_error(404, f"Endpoint not found: {path}")
+                return
+            name, action = parts[0], parts[1]
+
+            try:
+                data = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_error(400, "Invalid JSON body.")
+                return
+            if not isinstance(data, dict):
+                self._send_error(400, "Request body must be a JSON object.")
+                return
+
+            if action == "gc":
+                retain_retired = data.get("retain_retired_count")
+                if retain_retired is not None and (
+                    isinstance(retain_retired, bool)
+                    or not isinstance(retain_retired, int)
+                    or retain_retired < 0
+                ):
+                    self._send_error(
+                        400, "Invalid 'retain_retired_count': must be a non-negative integer."
+                    )
+                    return
+                blocking = bool(data.get("blocking", False))
+                try:
+                    results = self.manager.gc_generations(
+                        name,
+                        retain_retired_count=retain_retired,
+                        blocking=blocking,
+                    )
+                    self._send_json(200, {"results": [asdict(r) for r in results]})
+                except ValueError as ex:
+                    self._send_error(400, f"Invalid GC request: {ex}")
+                except Exception as ex:
+                    self._send_error(500, f"Failed to run GC: {ex}")
+                return
+
+            target_gen = data.get("target_generation_id")
+            if target_gen is not None and not isinstance(target_gen, str):
+                self._send_error(400, "Invalid 'target_generation_id': must be a string or null.")
+                return
+            smoke_imports = data.get("smoke_imports") or []
+            if not isinstance(smoke_imports, list) or any(
+                not isinstance(m, str) for m in smoke_imports
+            ):
+                self._send_error(400, "Invalid 'smoke_imports': must be a list of module names.")
+                return
+            try:
+                res = self.manager.rollback_generation(
+                    name,
+                    target_generation_id=target_gen,
+                    smoke_imports=smoke_imports,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "profile_name": res.profile_name,
+                        "generation": res.generation.to_dict(),
+                        "python_path": res.python_path,
+                        "action": res.action,
+                        "lock_sha256": res.lock_sha256,
+                        "hash_enforced": bool(res.hash_enforced),
+                        "lock_mode": res.lock_mode,
+                        "warnings": list(res.warnings),
+                        "gc_result": asdict(res.gc_result) if res.gc_result is not None else None,
+                    },
+                )
+            except FileNotFoundError as ex:
+                self._send_error(404, str(ex))
+            except ProfileLockBusyError as ex:
+                self._send_error(409, str(ex))
+            except (ValueError, PackageBackendError) as ex:
+                self._send_error(400, f"Invalid rollback request: {ex}")
+            except Exception as ex:
+                self._send_error(500, f"Failed to rollback profile '{name}': {ex}")
             return
 
         # Install packages: POST /api/v1/mvenv/{name}/install
