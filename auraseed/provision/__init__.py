@@ -1,8 +1,50 @@
 # Provisioning engines
+from auraseed.provision.backend import (
+    BackendVersionInfo,
+    IndexSpec,
+    LockCompileResult,
+    PackageBackend,
+    PackageBackendError,
+    PipBackend,
+    SyncResult,
+    UvBackend,
+    WheelhouseDigestTracker,
+    canonical_lock_sha256,
+    check_same_volume,
+    default_auracore_data_dir,
+    default_uv_cache_dir,
+    discover_package_backend,
+    discover_uv_binary,
+    normalize_pkg_name,
+    resolve_offline_mode,
+    sync_two_phase,
+)
 from auraseed.provision.config_manager import (
     apply_user_configs,
     get_pip_config_path,
     get_conda_config_path,
 )
 
-__all__ = ["apply_user_configs", "get_pip_config_path", "get_conda_config_path"]
+__all__ = [
+    "BackendVersionInfo",
+    "IndexSpec",
+    "LockCompileResult",
+    "PackageBackend",
+    "PackageBackendError",
+    "PipBackend",
+    "SyncResult",
+    "UvBackend",
+    "WheelhouseDigestTracker",
+    "apply_user_configs",
+    "canonical_lock_sha256",
+    "check_same_volume",
+    "default_auracore_data_dir",
+    "default_uv_cache_dir",
+    "discover_package_backend",
+    "discover_uv_binary",
+    "get_conda_config_path",
+    "get_pip_config_path",
+    "normalize_pkg_name",
+    "resolve_offline_mode",
+    "sync_two_phase",
+]
