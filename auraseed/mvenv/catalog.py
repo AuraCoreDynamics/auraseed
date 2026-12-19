@@ -2,6 +2,8 @@ import json
 import logging
 import os
 import platform
+import random
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -37,6 +39,51 @@ class MvenvCatalog:
             _LOG.warning("Failed to read catalog index %s: %s", self.catalog_file, exc)
         return {}
 
+    def _read_active_generation_info(
+        self, env_dir: Path
+    ) -> Optional[tuple[str, Optional[str], Optional[Path]]]:
+        reg_file = env_dir / "registry.json"
+        if not reg_file.is_file():
+            return None
+        try:
+            data = json.loads(reg_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            _LOG.warning("Ignoring corrupt registry.json in %s: %s", env_dir, exc)
+            return None
+        if not isinstance(data, dict):
+            return None
+        active_id = data.get("active_generation_id")
+        if not active_id:
+            return None
+        gens = data.get("generations")
+        entry = gens.get(active_id) if isinstance(gens, dict) else None
+        if not isinstance(entry, dict):
+            return None
+        lock_sha256 = str(entry["lock_sha256"]) if entry.get("lock_sha256") else None
+        raw_path = entry.get("path")
+        active_dir = Path(raw_path) if raw_path else None
+        if active_dir is not None and not active_dir.is_dir():
+            active_dir = None
+        return str(active_id), lock_sha256, active_dir
+
+    def _apply_active_generation(self, record: MvenvRecord, env_dir: Path) -> MvenvRecord:
+        active_info = self._read_active_generation_info(env_dir)
+        if active_info is None:
+            return record
+        active_id, lock_sha256, active_dir = active_info
+        record.active_generation_id = active_id
+        if lock_sha256 is not None:
+            record.lock_sha256 = lock_sha256
+        if active_dir is not None:
+            py_exe = self._find_python_exe(active_dir)
+            pip_exe = self._find_pip_exe(active_dir)
+            if py_exe is not None:
+                record.python_path = str(py_exe)
+            if pip_exe is not None:
+                record.pip_path = str(pip_exe)
+        record.path = str(env_dir)
+        return record
+
     def _load_record_from_dir(self, name: str, env_dir: Path) -> Optional[MvenvRecord]:
         if not env_dir.is_dir():
             return None
@@ -55,9 +102,34 @@ class MvenvCatalog:
                 if not record.pip_path:
                     pip_exe = self._find_pip_exe(env_dir)
                     record.pip_path = str(pip_exe) if pip_exe else ""
-                return record
+                return self._apply_active_generation(record, env_dir)
             except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
                 _LOG.warning("Ignoring corrupt .mvenv.json in %s: %s", env_dir, exc)
+
+        # Resolve from registry.json if present without .mvenv.json
+        active_info = self._read_active_generation_info(env_dir)
+        if active_info is not None:
+            active_id, lock_sha256, active_dir = active_info
+            if active_dir is not None:
+                py_exe = self._find_python_exe(active_dir)
+                if py_exe and py_exe.exists():
+                    pip_exe = self._find_pip_exe(active_dir)
+                    created_at = self._now_iso()
+                    return MvenvRecord(
+                        name=name,
+                        path=str(env_dir),
+                        python_path=str(py_exe),
+                        pip_path=str(pip_exe) if pip_exe else "",
+                        python_version="unknown",
+                        base_interpreter="",
+                        created_at=created_at,
+                        updated_at=created_at,
+                        packages=[],
+                        size_bytes=self._calculate_dir_size(active_dir),
+                        is_sovereign=False,
+                        active_generation_id=active_id,
+                        lock_sha256=lock_sha256,
+                    )
 
         # Fallback to inspecting directory directly
         py_exe = self._find_python_exe(env_dir)
@@ -95,12 +167,32 @@ class MvenvCatalog:
         resolved = str(path.resolve())
         return resolved.lower() if platform.system().lower() == "windows" else resolved
 
-    def _write_catalog_atomic(self, payload: Dict[str, dict]) -> None:
+    def _write_catalog_atomic(self, payload: Dict[str, dict], retries: int = 8) -> None:
         tmp_file = self.catalog_file.with_name(
             f".catalog.json.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
         )
-        tmp_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp_file, self.catalog_file)
+        try:
+            with tmp_file.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(payload, indent=2))
+                fh.flush()
+                os.fsync(fh.fileno())
+            last_err: Optional[PermissionError] = None
+            for attempt in range(retries):
+                try:
+                    os.replace(tmp_file, self.catalog_file)
+                    return
+                except PermissionError as exc:
+                    last_err = exc
+                    delay = min(0.08, 0.005 * (2**attempt)) + random.uniform(0.0, 0.005)
+                    time.sleep(delay)
+            if last_err is not None:
+                raise last_err
+        finally:
+            if tmp_file.exists():
+                try:
+                    tmp_file.unlink()
+                except OSError:
+                    pass
 
     def get_record(self, name: str) -> Optional[MvenvRecord]:
         """
@@ -179,6 +271,10 @@ class MvenvCatalog:
                 "version": record.version,
                 "metadata": record.metadata,
             }
+            if record.active_generation_id is not None:
+                auragrid_meta["activeGenerationId"] = record.active_generation_id
+            if record.lock_sha256 is not None:
+                auragrid_meta["lockSha256"] = record.lock_sha256
             meta_file = env_dir / ".mvenv.json"
             meta_file.write_text(json.dumps(auragrid_meta, indent=2), encoding="utf-8")
 
