@@ -50,7 +50,11 @@ from auraseed.mvenv.generations import (
     GenerationalMvenvEngine,
     OnRelinkCallback,
 )
-from auraseed.provision.backend import IndexSpec, PackageBackend, discover_package_backend
+from auraseed.provision.backend import (
+    IndexSpec,
+    PackageBackend,
+    discover_package_backend_with_warning,
+)
 from auraseed.provision.resolver import IndexResolver, runtime_diagnostics
 
 _LOG = logging.getLogger(__name__)
@@ -72,12 +76,13 @@ class MvenvManager:
         self.root_path = self._resolve_root_path(root_path)
         self.catalog = MvenvCatalog(self.root_path)
         self._backend: Optional[PackageBackend] = backend
+        self._backend_warning: Optional[str] = None
         self._index_resolver: Optional[IndexResolver] = index_resolver
         self.retain_retired_count: int = max(0, int(retain_retired_count))
 
     def _get_backend(self) -> PackageBackend:
         if self._backend is None:
-            self._backend = discover_package_backend()
+            self._backend, self._backend_warning = discover_package_backend_with_warning()
         return self._backend
 
     def _get_index_resolver(self) -> IndexResolver:
@@ -244,6 +249,7 @@ class MvenvManager:
             backend=self._get_backend(),
             profiles=summaries,
             offline=offline,
+            backend_warning=self._backend_warning,
         )
 
     @staticmethod

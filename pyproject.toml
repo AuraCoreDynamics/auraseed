@@ -17,12 +17,16 @@ Homepage = "https://auracoredynamics.com/auraseed/"
 Repository = "https://github.com/AuraCoreDynamics/auraseed"
 
 [project.optional-dependencies]
+fast = [
+    "uv>=0.11,<1.0",
+]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.4.0",
     "build>=1.0.0",
     "twine>=5.0.0",
     "pip-audit>=2.7.0",
+    "uv>=0.11,<1.0",
 ]
 
 [project.scripts]

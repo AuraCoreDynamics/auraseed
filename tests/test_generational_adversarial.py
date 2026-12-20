@@ -55,11 +55,13 @@ from auraseed.mvenv.models import (
 from auraseed.provision import backend as backend_mod
 from auraseed.provision.backend import (
     IndexSpec,
+    PackageBackend,
     PackageBackendError,
     PipBackend,
     UvBackend,
     compute_file_sha256,
     discover_uv_binary,
+    probe_uv_binary,
     resolve_offline_mode,
     venv_python_path,
 )
@@ -213,6 +215,16 @@ def _http_server(
     class _Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def do_HEAD(self) -> None:  # noqa: N802
+            with lock:
+                seen_paths.append(f"HEAD {self.path}")
+            status, content_type, body = handler(self.path)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+
         def do_GET(self) -> None:  # noqa: N802
             with lock:
                 seen_paths.append(self.path)
@@ -304,12 +316,34 @@ def test_zero_third_party_runtime_imports_ast_guard() -> None:
     )
 
 
+def _require_real_uv_binary() -> Path:
+    uv_bin = discover_uv_binary()
+    assert uv_bin is not None, (
+        "Real uv binary is required for TG6 adversarial verification (no pytest.skip allowed)."
+    )
+    probed_path, _version, warning = probe_uv_binary(uv_bin)
+    assert probed_path is not None, f"Discovered uv binary '{uv_bin}' failed probe: {warning}"
+    return probed_path
+
+
+def _make_live_backend(backend_kind: str, tmp_path: Path) -> PackageBackend:
+    if backend_kind == "uv":
+        uv_bin = _require_real_uv_binary()
+        return UvBackend(uv_bin, cache_dir=tmp_path / "uv-cache")
+    if backend_kind == "pip":
+        return PipBackend()
+    raise AssertionError(f"Unexpected backend_kind: {backend_kind!r}")
+
+
 # ---------------------------------------------------------------------------
-# 2. Zero Orphaned Transitives (Real Offline Wheelhouse)
+# 2. Zero Orphaned Transitives (Real Offline Wheelhouse, uv + pip)
 # ---------------------------------------------------------------------------
 
 
-def test_zero_orphaned_transitives_real_offline_wheelhouse(tmp_path: Path) -> None:
+@pytest.mark.parametrize("backend_kind", ["uv", "pip"])
+def test_zero_orphaned_transitives_real_offline_wheelhouse(
+    tmp_path: Path, backend_kind: str
+) -> None:
     wheelhouse = tmp_path / "wheelhouse"
     _build_pure_wheel(wheelhouse, "b-only-dep", "1.0.0", module_name="b_only_dep")
     _build_pure_wheel(
@@ -329,7 +363,8 @@ def test_zero_orphaned_transitives_real_offline_wheelhouse(tmp_path: Path) -> No
     )
 
     mvenv_root = tmp_path / "mvenvs"
-    engine = GenerationalMvenvEngine(mvenv_root, PipBackend(), retain_retired_count=1)
+    backend = _make_live_backend(backend_kind, tmp_path)
+    engine = GenerationalMvenvEngine(mvenv_root, backend, retain_retired_count=1)
     index = IndexSpec(source="local_wheelhouse", find_links=wheelhouse, offline=True)
 
     # Gen 1: App A + App B (pulls b_only_dep transitively).
@@ -344,7 +379,13 @@ def test_zero_orphaned_transitives_real_offline_wheelhouse(tmp_path: Path) -> No
     )
     assert res1.action == "created"
     assert res1.hash_enforced is True
+    assert res1.generation.backend == backend_kind
     assert res1.generation.state == GenerationState.ACTIVE.value
+
+    if backend_kind == "uv":
+        gen1_dir = Path(res1.generation.path)
+        sp_dir = gen1_dir / ("Lib" if os.name == "nt" else "lib")
+        assert list(sp_dir.rglob("*.pyc")), "Expected --compile-bytecode .pyc files for uv sync"
 
     py1 = Path(res1.python_path)
     assert _run_py_import(py1, "adv_app_a").returncode == 0
@@ -385,7 +426,10 @@ def test_zero_orphaned_transitives_real_offline_wheelhouse(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_cross_app_conflict_smoke_failure_and_relink_compensation(tmp_path: Path) -> None:
+@pytest.mark.parametrize("backend_kind", ["uv", "pip"])
+def test_cross_app_conflict_smoke_failure_and_relink_compensation(
+    tmp_path: Path, backend_kind: str
+) -> None:
     wheelhouse = tmp_path / "wheelhouse"
     _build_pure_wheel(wheelhouse, "shared-lib", "1.0.0", module_name="shared_lib")
     _build_pure_wheel(wheelhouse, "shared-lib", "2.0.0", module_name="shared_lib")
@@ -407,7 +451,7 @@ def test_cross_app_conflict_smoke_failure_and_relink_compensation(tmp_path: Path
     mvenv_root = tmp_path / "mvenvs"
     profile = "tx-profile"
     profile_dir = mvenv_root / profile
-    backend = PipBackend()
+    backend = _make_live_backend(backend_kind, tmp_path)
     engine = GenerationalMvenvEngine(mvenv_root, backend, retain_retired_count=2)
     index = IndexSpec(source="local_wheelhouse", find_links=wheelhouse, offline=True)
 
@@ -497,7 +541,7 @@ def test_cross_app_conflict_smoke_failure_and_relink_compensation(tmp_path: Path
     # (d) Failing on_relink during promote_generation (verified candidate) compensates & fails.
     verified_id = "gen-0099-" + ("b" * 12)
     verified_dir = profile_dir / verified_id
-    backend.create_venv(verified_dir)
+    backend.create_venv(verified_dir, seed=(backend.kind != "uv"))
     verified_rec = GenerationRecord(
         generation_id=verified_id,
         path=str(verified_dir),
@@ -508,7 +552,7 @@ def test_cross_app_conflict_smoke_failure_and_relink_compensation(tmp_path: Path
         index_source="local_wheelhouse",
         created_at_ms=int(time.time() * 1000),
         hash_enforced=True,
-        lock_mode="pip-hashed",
+        lock_mode="uv-hashed" if backend.kind == "uv" else "pip-hashed",
     )
     reg.generations[verified_id] = verified_rec
     gen_mod._write_generation_receipt(verified_rec)
@@ -966,7 +1010,10 @@ def test_stale_gateway_port_reuse_rejected_and_env_precedence(
 # ---------------------------------------------------------------------------
 
 
-def test_one_byte_tampered_wheel_rejected_over_pep503_loopback(tmp_path: Path) -> None:
+@pytest.mark.parametrize("backend_kind", ["uv", "pip"])
+def test_one_byte_tampered_wheel_rejected_over_pep503_loopback(
+    tmp_path: Path, backend_kind: str
+) -> None:
     src_dir = tmp_path / "wheels_src"
     whl_path, orig_sha = _build_pure_wheel(
         src_dir,
@@ -1003,7 +1050,7 @@ def test_one_byte_tampered_wheel_rejected_over_pep503_loopback(tmp_path: Path) -
             return 200, "application/octet-stream", bytes(serve_state["bytes"])
         return 404, "text/plain", b"not found"
 
-    backend = PipBackend()
+    backend = _make_live_backend(backend_kind, tmp_path)
     with _http_server(_pep503_handler) as (base_url, _):
         index = IndexSpec(
             source="grid_gateway",
@@ -1027,7 +1074,7 @@ def test_one_byte_tampered_wheel_rejected_over_pep503_loopback(tmp_path: Path) -
         serve_state["bytes"] = bytes(tampered_bytes)
 
         fresh_venv = tmp_path / "fresh_venv"
-        backend.create_venv(fresh_venv)
+        backend.create_venv(fresh_venv, seed=(backend.kind != "uv"))
 
         with pytest.raises(PackageBackendError) as exc_info:
             backend.sync_lock(
@@ -1040,10 +1087,147 @@ def test_one_byte_tampered_wheel_rejected_over_pep503_loopback(tmp_path: Path) -
 
         combined = (exc_info.value.stderr + "\n" + exc_info.value.stdout).lower()
         assert "hash" in combined or "do not match" in combined, (
-            f"Expected pip hash-mismatch rejection, got: {combined!r}"
+            f"Expected {backend_kind} hash-mismatch rejection, got: {combined!r}"
         )
         py_exe = venv_python_path(fresh_venv)
         assert _run_py_import(py_exe, "tamper_pkg").returncode != 0
+
+
+def test_real_uv_default_index_offline_refresh_and_cache_prune(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uv_bin = _require_real_uv_binary()
+    cache_dir = tmp_path / "uv-cache"
+    monkeypatch.setenv("UV_INDEX_URL", "https://deprecated-invalid.example/simple")
+    uv_backend = UvBackend(uv_bin, cache_dir=cache_dir)
+
+    # 1. Real UV_DEFAULT_INDEX over loopback PEP 503 HTTP/1.1 -> --generate-hashes -> --require-hashes.
+    http_wh = tmp_path / "http_wh"
+    http_whl, http_sha = _build_pure_wheel(
+        http_wh,
+        "uv-http-pkg",
+        "1.0.0",
+        module_name="uv_http_pkg",
+        module_code='VERSION = "http-ok"\n',
+    )
+    http_bytes = http_whl.read_bytes()
+
+    def _http_handler(path: str) -> Tuple[int, str, bytes]:
+        if path in {"/simple", "/simple/"}:
+            return (
+                200,
+                "text/html",
+                b'<!doctype html><html><body><a href="/simple/uv-http-pkg/">uv-http-pkg</a></body></html>',
+            )
+        if path in {"/simple/uv-http-pkg", "/simple/uv-http-pkg/"}:
+            return (
+                200,
+                "text/html",
+                (
+                    "<!doctype html><html><body>"
+                    f'<a href="/wheels/{http_whl.name}">{http_whl.name}</a>'
+                    "</body></html>"
+                ).encode("utf-8"),
+            )
+        if path == f"/wheels/{http_whl.name}":
+            return 200, "application/octet-stream", http_bytes
+        return 404, "text/plain", b"not found"
+
+    with _http_server(_http_handler) as (base_url, _seen):
+        http_idx = IndexSpec(
+            source="grid_gateway",
+            index_url=f"{base_url}/simple/",
+            offline=False,
+            trusted_hosts=("127.0.0.1",),
+            only_binary_all=True,
+        )
+        compiled_http = uv_backend.compile_lock(
+            ["uv-http-pkg==1.0.0"], index=http_idx, include_hashes=True
+        )
+        assert compiled_http.hash_enforced is True
+        assert http_sha in compiled_http.lock_content
+        http_lock = tmp_path / "http.lock"
+        http_lock.write_text(compiled_http.lock_content, encoding="utf-8")
+        http_venv = tmp_path / "http_venv"
+        http_py = uv_backend.create_venv(http_venv, seed=False)
+        sync_http = uv_backend.sync_lock(http_venv, http_lock, index=http_idx, require_hashes=True)
+        assert "--compile-bytecode" in sync_http.command
+        assert _run_py_import(http_py, "uv_http_pkg").stdout.strip() == "http-ok"
+
+    # 2. Real offline --no-index --find-links + same-filename/same-size wheel rebuild refresh.
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    wheelhouse = tmp_path / "flat_wh"
+    _, sha_v1 = _build_pure_wheel(
+        wheelhouse,
+        "flat-refresh-pkg",
+        "1.0.0",
+        module_name="flat_refresh_pkg",
+        module_code='VERSION = "v1"\n',
+    )
+    wh_idx = IndexSpec(
+        source="local_wheelhouse", find_links=wheelhouse, offline=True, only_binary_all=True
+    )
+    engine = GenerationalMvenvEngine(tmp_path / "mvenvs", uv_backend, retain_retired_count=0)
+    gen1 = engine.build_generation(
+        "refresh-prof",
+        requirements=["flat-refresh-pkg==1.0.0"],
+        apps=["flat-refresh-pkg"],
+        smoke_imports=["flat_refresh_pkg"],
+        index=wh_idx,
+        require_hashes=True,
+        only_binary_all=True,
+    )
+    assert _run_py_import(Path(gen1.python_path), "flat_refresh_pkg").stdout.strip() == "v1"
+
+    # Rebuild identical filename, version, AND payload length with new content.
+    _, sha_v2 = _build_pure_wheel(
+        wheelhouse,
+        "flat-refresh-pkg",
+        "1.0.0",
+        module_name="flat_refresh_pkg",
+        module_code='VERSION = "v2"\n',
+    )
+    assert sha_v2 != sha_v1
+    gen2 = engine.build_generation(
+        "refresh-prof",
+        requirements=["flat-refresh-pkg==1.0.0"],
+        apps=["flat-refresh-pkg"],
+        smoke_imports=["flat_refresh_pkg"],
+        index=wh_idx,
+        require_hashes=True,
+        only_binary_all=True,
+    )
+    assert gen2.generation.generation_id != gen1.generation.generation_id
+    assert sha_v2 in (Path(gen2.generation.path) / "profile.lock").read_text(encoding="utf-8")
+    assert _run_py_import(Path(gen2.python_path), "flat_refresh_pkg").stdout.strip() == "v2"
+
+    # Also verify explicit --refresh-package on sync_lock installs a newly rebuilt wheel directly.
+    _, sha_v3 = _build_pure_wheel(
+        wheelhouse,
+        "flat-refresh-pkg",
+        "1.0.0",
+        module_name="flat_refresh_pkg",
+        module_code='VERSION = "v3"\n',
+    )
+    assert sha_v3 != sha_v2
+    v3_lock = tmp_path / "v3.lock"
+    v3_lock.write_text(f"flat-refresh-pkg==1.0.0 --hash=sha256:{sha_v3}\n", encoding="utf-8")
+    v3_venv = tmp_path / "v3_venv"
+    v3_py = uv_backend.create_venv(v3_venv, seed=False)
+    sync_v3 = uv_backend.sync_lock(
+        v3_venv,
+        v3_lock,
+        index=wh_idx,
+        require_hashes=True,
+        refresh_packages=["flat-refresh-pkg"],
+    )
+    assert sync_v3.refreshed_packages == ("flat-refresh-pkg",)
+    assert "--refresh-package" in sync_v3.command
+    assert "--offline" not in sync_v3.command
+    assert _run_py_import(v3_py, "flat_refresh_pkg").stdout.strip() == "v3"
+
+    # 3. Real uv cache prune executed without error.
+    assert uv_backend.prune_cache() is True
 
 
 def test_pip_offline_dry_run_and_uv_backend_command_env_generation(

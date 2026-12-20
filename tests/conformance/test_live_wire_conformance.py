@@ -138,6 +138,26 @@ def test_live_wire_conformance_cli_http_openapi_and_version(tmp_path: Path) -> N
         assert gens_payload["schema_version"] == 1
         assert gens_payload["active_generation_id"] == build_payload["generation"]["generation_id"]
 
+        # Regression test for /api/v1/mvenv/{name}/provenance (dict return must not call .to_dict())
+        st_prov, prov_payload = _http_json(f"{base_url}/api/v1/mvenv/conf-prof/provenance")
+        assert st_prov == 200, prov_payload
+        expected_prov_keys = {
+            "mvenv_name",
+            "mvenv_path",
+            "python_path",
+            "python_version",
+            "sovereign",
+            "package_count",
+            "packages",
+            "provenance_digest",
+            "generated_at",
+        }
+        assert expected_prov_keys.issubset(prov_payload.keys())
+        assert prov_payload["mvenv_name"] == "conf-prof"
+        assert prov_payload["provenance_digest"].startswith("sha256:")
+        assert isinstance(prov_payload["packages"], list)
+        assert prov_payload["package_count"] == len(prov_payload["packages"])
+
         st_gc, gc_payload = _http_json(
             f"{base_url}/api/v1/mvenvs/gc", method="POST", body={"blocking": False}
         )

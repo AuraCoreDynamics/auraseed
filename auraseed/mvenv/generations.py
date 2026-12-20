@@ -937,8 +937,16 @@ class GenerationalMvenvEngine:
             _write_registry(profile_dir, registry)
 
             # 8-10. Create fresh venv, sync packages, and run isolated smoke test.
+            # uv manages generations externally and rejects `uv venv --seed` when offline
+            # with a cold cache, so skip pip seeding for uv-backed immutable generations.
             try:
-                py_exe = Path(self.backend.create_venv(gen_dir, base_python=base_python))
+                py_exe = Path(
+                    self.backend.create_venv(
+                        gen_dir,
+                        base_python=base_python,
+                        seed=(self.backend.kind != "uv"),
+                    )
+                )
                 if editable_projects:
                     phase1, phase2 = sync_two_phase(
                         self.backend,
@@ -1147,13 +1155,21 @@ class GenerationalMvenvEngine:
                 registry = _read_registry(profile_dir)
                 if registry is None:
                     return GcResult(profile_name=profile_name)
-                return self._gc_locked(
+                result = self._gc_locked(
                     profile_dir,
                     registry,
                     retain_retired_count=retain_retired_count,
                 )
         except ProfileLockBusyError:
             return GcResult(profile_name=profile_name, skipped_busy=True)
+
+        prune_cache = getattr(self.backend, "prune_cache", None)
+        if not result.skipped_busy and callable(prune_cache):
+            try:
+                prune_cache()
+            except Exception as exc:
+                _LOG.warning("Best-effort backend cache prune failed: %s", exc)
+        return result
 
     def gc_all_profiles(self, *, blocking: bool = False) -> List[GcResult]:
         """Sweep every profile directory under ``root_path`` containing ``registry.json``."""
