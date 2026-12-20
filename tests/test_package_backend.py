@@ -24,6 +24,8 @@ from auraseed.mvenv.models import (
     RuntimeDiagnosticsSnapshot,
     can_transition_generation,
 )
+from auraseed.mvenv.generations import GenerationalMvenvEngine
+from auraseed.mvenv.manager import MvenvManager
 from auraseed.provision.backend import (
     IndexSpec,
     PackageBackendError,
@@ -36,11 +38,14 @@ from auraseed.provision.backend import (
     default_uv_cache_dir,
     discover_package_backend,
     discover_uv_binary,
+    last_uv_probe_warning,
     normalize_pkg_name,
+    probe_uv_binary,
     resolve_offline_mode,
     sync_two_phase,
     venv_python_path,
 )
+from auraseed.provision.resolver import IndexResolver, runtime_diagnostics
 
 
 def _make_dummy_wheel(out_dir: Path, pkg_name: str, version: str, module_code: str) -> Path:
@@ -78,6 +83,9 @@ def test_pyproject_and_ci_baseline_python_311_zero_deps() -> None:
     assert project["version"] == "1.3.0"
     assert project["requires-python"] == ">=3.11"
     assert project["dependencies"] == []
+    optional = project["optional-dependencies"]
+    assert "uv>=0.11,<1.0" in optional["fast"]
+    assert "uv>=0.11,<1.0" in optional["dev"]
 
     ci_text = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert '"3.10"' not in ci_text
@@ -405,3 +413,230 @@ def test_pip_backend_real_offline_wheelhouse_hash_verification(tmp_path: Path) -
     )
     assert chk.stdout.strip() == "pong"
     assert normalize_pkg_name("AuraSeed_Tiny.Probe") == "auraseed-tiny-probe"
+
+
+def test_uv_active_probe_failure_degrades_to_pip_and_surfaces_warning(tmp_path: Path) -> None:
+    blocked_uv = tmp_path / "uv.exe"
+    blocked_uv.write_bytes(b"uv")
+
+    # 1. PermissionError / WinError 1260 (AppLocker / WDAC block)
+    blocked_err = PermissionError(13, "This program is blocked by group policy")
+    blocked_err.winerror = 1260  # type: ignore[attr-defined]
+    resolver = IndexResolver(
+        local_wheelhouse=tmp_path,
+        beacon_path=tmp_path / "missing-gateway.json",
+        offline=True,
+    )
+
+    def _blocked_uv_only(cmd, *, env=None, timeout=None):
+        del env, timeout
+        if Path(cmd[0]) == blocked_uv:
+            raise blocked_err
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="pip 25.0 from /site-packages/pip\n", stderr=""
+        )
+
+    with (
+        patch("auraseed.provision.backend.discover_uv_binary", return_value=blocked_uv),
+        patch("auraseed.provision.backend._run_subprocess", side_effect=_blocked_uv_only),
+    ):
+        backend = discover_package_backend()
+        assert isinstance(backend, PipBackend)
+        warning = last_uv_probe_warning()
+        assert warning is not None and "blocked by group policy" in warning
+        assert backend.probe_warning == warning
+
+        snap_auto = runtime_diagnostics(tmp_path / "mvenvs", resolver=resolver)
+        assert snap_auto.backend_kind == "pip"
+        assert any("blocked by group policy" in w for w in snap_auto.warnings)
+
+        snap_passed = runtime_diagnostics(tmp_path / "mvenvs", resolver=resolver, backend=backend)
+        assert any("blocked by group policy" in w for w in snap_passed.warnings)
+
+        mgr = MvenvManager(root_path=tmp_path / "mgr_mvenvs", index_resolver=resolver)
+        snap_mgr = mgr.get_runtime_diagnostics(offline=True)
+        assert snap_mgr.backend_kind == "pip"
+        assert any("blocked by group policy" in w for w in snap_mgr.warnings)
+
+        with pytest.raises(PackageBackendError, match="blocked by group policy"):
+            discover_package_backend(prefer_backend="uv")
+
+    # 2. Non-zero exit code from uv --version
+    with (
+        patch("auraseed.provision.backend.discover_uv_binary", return_value=blocked_uv),
+        patch(
+            "auraseed.provision.backend._run_subprocess",
+            return_value=subprocess.CompletedProcess(
+                [str(blocked_uv), "--version"], 5, stdout="", stderr="corrupt binary"
+            ),
+        ),
+    ):
+        probed_path, probed_ver, probe_warn = probe_uv_binary(blocked_uv)
+        assert probed_path is None
+        assert probed_ver is None
+        assert probe_warn is not None and "exited with code 5" in probe_warn
+        assert "corrupt binary" in probe_warn
+
+        fallback = discover_package_backend()
+        assert isinstance(fallback, PipBackend)
+        assert fallback.probe_warning is not None and "exited with code 5" in fallback.probe_warning
+
+    # 3. Healthy probe succeeds and clears stale warning
+    with (
+        patch("auraseed.provision.backend.discover_uv_binary", return_value=blocked_uv),
+        patch(
+            "auraseed.provision.backend._run_subprocess",
+            return_value=subprocess.CompletedProcess(
+                [str(blocked_uv), "--version"], 0, stdout="uv 0.14.0\n", stderr=""
+            ),
+        ),
+    ):
+        healthy = discover_package_backend()
+        assert isinstance(healthy, UvBackend)
+        assert last_uv_probe_warning() is None
+
+
+def test_uv_enclave_env_defaults_and_compile_bytecode_and_prune(tmp_path: Path) -> None:
+    uv_bin = tmp_path / "uv.exe"
+    uv_bin.write_bytes(b"uv")
+    wh = tmp_path / "wh"
+    whl = _make_dummy_wheel(wh, "enclave-pkg", "1.0.0", "X = 1\n")
+    backend = UvBackend(uv_bin, cache_dir=tmp_path / "cache")
+
+    # Always force UV_PYTHON_DOWNLOADS=never; default UV_TLS_CA_STORE=system only on Linux.
+    with (
+        patch.dict(
+            os.environ, {"UV_PYTHON_DOWNLOADS": "automatic", "UV_OFFLINE": "1"}, clear=False
+        ),
+        patch("auraseed.provision.backend.sys.platform", "linux"),
+    ):
+        os.environ.pop("UV_TLS_CA_STORE", None)
+        env_linux = backend._build_env()
+        assert env_linux["UV_PYTHON_DOWNLOADS"] == "never"
+        assert env_linux["UV_TLS_CA_STORE"] == "system"
+
+        # Local find_links refresh pops UV_OFFLINE so uv 0.14+ won't error out.
+        wh_idx = IndexSpec(source="local_wheelhouse", find_links=wh, offline=True)
+        env_refresh = backend._build_env(wh_idx, has_refresh=True)
+        assert "UV_OFFLINE" not in env_refresh
+        assert "UV_DEFAULT_INDEX" not in env_refresh
+        idx_args = backend._index_args(wh_idx, has_refresh=True)
+        assert "--offline" not in idx_args
+        assert "--no-index" in idx_args and "--find-links" in idx_args
+
+    # Respect caller override for UV_TLS_CA_STORE on Linux.
+    with (
+        patch.dict(os.environ, {"UV_TLS_CA_STORE": "bundled"}, clear=False),
+        patch("auraseed.provision.backend.sys.platform", "linux"),
+    ):
+        assert backend._build_env()["UV_TLS_CA_STORE"] == "bundled"
+
+    # Non-Linux does not inject UV_TLS_CA_STORE when unset.
+    with (
+        patch.dict(os.environ, {}, clear=False),
+        patch("auraseed.provision.backend.sys.platform", "win32"),
+    ):
+        os.environ.pop("UV_TLS_CA_STORE", None)
+        env_win = backend._build_env()
+        assert env_win["UV_PYTHON_DOWNLOADS"] == "never"
+        assert "UV_TLS_CA_STORE" not in env_win
+
+    # --cert (not removed --native-tls) and --allow-insecure-host emitted for HTTP/HTTPS indexes.
+    tls_idx = IndexSpec(
+        source="upstream_index",
+        index_url="https://mirror.internal/simple",
+        trusted_hosts=("mirror.internal",),
+        cert="/etc/ssl/corp.pem",
+    )
+    tls_args = backend._index_args(tls_idx)
+    assert "--native-tls" not in tls_args
+    assert "--cert" in tls_args and "/etc/ssl/corp.pem" in tls_args
+    assert "--allow-insecure-host" in tls_args and "mirror.internal" in tls_args
+
+    # --compile-bytecode passed by default on sync_lock, omitted when compile_bytecode=False.
+    lock_file = tmp_path / "profile.lock"
+    lock_file.write_text(
+        f"enclave-pkg==1.0.0 \\\n    --hash=sha256:{compute_file_sha256(whl)}\n",
+        encoding="utf-8",
+    )
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def _capture(cmd, *, env=None, timeout=None):
+        del timeout
+        calls.append((list(cmd), dict(env or {})))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    with patch("auraseed.provision.backend._run_subprocess", side_effect=_capture):
+        backend.sync_lock(tmp_path / "venv", lock_file, require_hashes=True)
+        assert "--compile-bytecode" in calls[-1][0]
+        assert calls[-1][1]["UV_PYTHON_DOWNLOADS"] == "never"
+
+        backend.sync_lock(tmp_path / "venv", lock_file, require_hashes=True, compile_bytecode=False)
+        assert "--compile-bytecode" not in calls[-1][0]
+
+        assert backend.prune_cache() is True
+        assert calls[-1][0] == [str(uv_bin), "cache", "prune"]
+        assert calls[-1][1]["UV_PYTHON_DOWNLOADS"] == "never"
+
+    with patch(
+        "auraseed.provision.backend._run_subprocess",
+        return_value=subprocess.CompletedProcess(["uv", "cache", "prune"], 2, "", "busy"),
+    ):
+        assert backend.prune_cache() is False
+
+    with patch("auraseed.provision.backend._run_subprocess", side_effect=OSError("locked")):
+        assert backend.prune_cache() is False
+
+
+def test_gc_generations_invokes_best_effort_prune_cache_without_failing(tmp_path: Path) -> None:
+    mvenv_root = tmp_path / "mvenvs"
+    profile = "prune-prof"
+    profile_dir = mvenv_root / profile
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "registry.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "profile_name": profile,
+                "active_generation_id": None,
+                "retain_retired_count": 0,
+                "generations": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _PruneSpyBackend(PipBackend):
+        kind = "uv"
+
+        def __init__(self, should_raise: bool = False) -> None:
+            super().__init__()
+            self.prune_calls = 0
+            self.should_raise = should_raise
+
+        def prune_cache(self) -> bool:
+            self.prune_calls += 1
+            if self.should_raise:
+                raise RuntimeError("prune exploded")
+            return True
+
+    spy = _PruneSpyBackend(should_raise=True)
+    engine = GenerationalMvenvEngine(mvenv_root, spy)
+    gc_res = engine.gc_generations(profile, blocking=True)
+    assert gc_res.skipped_busy is False
+    assert spy.prune_calls == 1
+
+    # When profile lock is busy, prune_cache must be skipped.
+    spy2 = _PruneSpyBackend(should_raise=False)
+    engine2 = GenerationalMvenvEngine(mvenv_root, spy2)
+    with patch.object(
+        gen_mod_ref := sys.modules["auraseed.mvenv.generations"].ProfileFileLock,
+        "__enter__",
+        side_effect=sys.modules["auraseed.mvenv.generations"].ProfileLockBusyError(
+            profile_dir, profile_dir / ".profile.lock", 0.0
+        ),
+    ):
+        assert gen_mod_ref is not None
+        busy_res = engine2.gc_generations(profile, blocking=False)
+    assert busy_res.skipped_busy is True
+    assert spy2.prune_calls == 0

@@ -31,6 +31,9 @@ _LOG = logging.getLogger(__name__)
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _HASH_LINE_RE = re.compile(r"--hash=sha256:[0-9a-fA-F]{64}")
 _WHEEL_FILENAME_PKG_RE = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9._]*[A-Za-z0-9])?)-")
+_DEFAULT_UV_PROBE_TIMEOUT_S = 5.0
+_DEFAULT_UV_PRUNE_TIMEOUT_S = 30.0
+_LAST_UV_PROBE_WARNING: Optional[str] = None
 
 
 class PackageBackendError(RuntimeError):
@@ -462,32 +465,64 @@ class UvBackend:
             state_path=self.cache_dir / "auracore-wheelhouse-digests.json"
         )
 
-    def _build_env(self, index: Optional[IndexSpec] = None) -> Dict[str, str]:
+    def _build_env(
+        self, index: Optional[IndexSpec] = None, *, has_refresh: bool = False
+    ) -> Dict[str, str]:
         env = os.environ.copy()
         env["UV_CACHE_DIR"] = str(self.cache_dir)
+        env["UV_PYTHON_DOWNLOADS"] = "never"
+        if sys.platform.startswith("linux"):
+            env.setdefault("UV_TLS_CA_STORE", "system")
         # Always use UV_DEFAULT_INDEX, never deprecated UV_INDEX_URL.
         env.pop("UV_INDEX_URL", None)
         if index is not None and index.index_url and not index.offline:
             env["UV_DEFAULT_INDEX"] = index.index_url
-        elif index is not None and index.find_links is not None:
+        elif index is not None and (index.find_links is not None or index.offline):
             env.pop("UV_DEFAULT_INDEX", None)
+        # uv 0.14+ rejects UV_OFFLINE=1 combined with --refresh-package.
+        # Local --find-links uses --no-index so network access stays disabled.
+        if has_refresh and index is not None and index.find_links is not None:
+            env.pop("UV_OFFLINE", None)
         return env
 
     def _index_args(
-        self, index: Optional[IndexSpec], *, include_default_index: bool = True
+        self,
+        index: Optional[IndexSpec],
+        *,
+        include_default_index: bool = True,
+        has_refresh: bool = False,
     ) -> List[str]:
         args: List[str] = []
         if index is None:
             return args
-        if index.offline:
+        # uv 0.14+ rejects --offline combined with --refresh-package.
+        # --no-index --find-links <dir> already disables all index/network lookups.
+        if index.offline and not (has_refresh and index.find_links is not None):
             args.append("--offline")
         if index.find_links is not None:
             args.extend(["--no-index", "--find-links", str(index.find_links)])
         elif include_default_index and index.index_url and not index.offline:
             args.extend(["--default-index", index.index_url])
+        if not index.offline and index.find_links is None:
+            for host in index.trusted_hosts:
+                args.extend(["--allow-insecure-host", host])
         if index.cert:
-            args.extend(["--native-tls"])
+            args.extend(["--cert", index.cert])
         return args
+
+    def prune_cache(self, *, timeout_s: float = _DEFAULT_UV_PRUNE_TIMEOUT_S) -> bool:
+        """Run best-effort ``uv cache prune``; never raises on failure."""
+        cmd = [str(self.executable_path), "cache", "prune"]
+        try:
+            proc = _run_subprocess(cmd, env=self._build_env(), timeout=timeout_s)
+        except (PermissionError, OSError, subprocess.SubprocessError) as exc:
+            _LOG.warning("uv cache prune failed to execute (%s): %s", self.executable_path, exc)
+            return False
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            _LOG.warning("uv cache prune exited %s: %s", proc.returncode, detail)
+            return False
+        return True
 
     def version_info(self) -> BackendVersionInfo:
         proc = _run_subprocess([str(self.executable_path), "--version"], env=self._build_env())
@@ -505,6 +540,10 @@ class UvBackend:
             cmd.extend(["--python", str(base_python)])
         if seed:
             cmd.append("--seed")
+        if target.exists():
+            # Preserve pre-written generation files (profile.lock, .generation.json);
+            # --clear would wipe them and uv refuses existing dirs without --allow-existing.
+            cmd.append("--allow-existing")
         cmd.append(str(target))
         proc = _run_subprocess(cmd, env=self._build_env())
         if proc.returncode != 0:
@@ -571,11 +610,14 @@ class UvBackend:
                 con_file = tmp_root / "constraints.txt"
                 con_file.write_text("\n".join(sorted(cons)) + "\n", encoding="utf-8")
                 cmd.extend(["--constraint", str(con_file)])
-            cmd.extend(self._index_args(index))
-            for pkg in sorted(set(refreshed)):
+            unique_refreshed = sorted(set(refreshed))
+            cmd.extend(self._index_args(index, has_refresh=bool(unique_refreshed)))
+            for pkg in unique_refreshed:
                 cmd.extend(["--refresh-package", pkg])
 
-            proc = _run_subprocess(cmd, env=self._build_env(index))
+            proc = _run_subprocess(
+                cmd, env=self._build_env(index, has_refresh=bool(unique_refreshed))
+            )
             if proc.returncode != 0:
                 raise PackageBackendError(
                     f"uv pip compile failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()}",
@@ -608,6 +650,7 @@ class UvBackend:
         require_hashes: bool = True,
         only_binary_all: bool = False,
         refresh_packages: Sequence[str] = (),
+        compile_bytecode: bool = True,
     ) -> SyncResult:
         py_exe = venv_python_path(venv_path)
         lock_path = Path(lock_file)
@@ -632,16 +675,19 @@ class UvBackend:
             "--python",
             str(py_exe),
         ]
+        if compile_bytecode:
+            cmd.append("--compile-bytecode")
         if require_hashes and lock_text.strip():
             cmd.append("--require-hashes")
         if only_binary_all or (index is not None and index.only_binary_all):
             cmd.extend(["--only-binary", ":all:"])
-        cmd.extend(self._index_args(index))
-        for pkg in sorted(set(refreshed)):
+        unique_refreshed = sorted(set(refreshed))
+        cmd.extend(self._index_args(index, has_refresh=bool(unique_refreshed)))
+        for pkg in unique_refreshed:
             cmd.extend(["--refresh-package", pkg])
         cmd.append(str(lock_path))
 
-        proc = _run_subprocess(cmd, env=self._build_env(index))
+        proc = _run_subprocess(cmd, env=self._build_env(index, has_refresh=bool(unique_refreshed)))
         if proc.returncode != 0:
             raise PackageBackendError(
                 f"uv pip sync failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()}",
@@ -662,7 +708,7 @@ class UvBackend:
             returncode=proc.returncode,
             stdout=proc.stdout,
             stderr=proc.stderr,
-            refreshed_packages=tuple(sorted(set(refreshed))),
+            refreshed_packages=tuple(unique_refreshed),
         )
 
     def install_editable_no_deps(
@@ -722,8 +768,14 @@ class PipBackend:
 
     kind = "pip"
 
-    def __init__(self, python_exe: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        python_exe: Optional[Path] = None,
+        *,
+        probe_warning: Optional[str] = None,
+    ) -> None:
         self.executable_path = Path(python_exe) if python_exe is not None else Path(sys.executable)
+        self.probe_warning = probe_warning
 
     def _index_args(self, index: Optional[IndexSpec]) -> List[str]:
         args: List[str] = []
@@ -1091,21 +1143,75 @@ def _extract_locked_packages(lock_content: str) -> List[str]:
     return pkgs
 
 
-def discover_package_backend(
+def last_uv_probe_warning() -> Optional[str]:
+    """Return the warning from the most recent failed ``uv`` execution probe, if any."""
+    return _LAST_UV_PROBE_WARNING
+
+
+def probe_uv_binary(
+    uv_bin: Path, *, timeout_s: float = _DEFAULT_UV_PROBE_TIMEOUT_S
+) -> Tuple[Optional[Path], Optional[str], Optional[str]]:
+    """Actively execute ``<uv_bin> --version`` to verify the binary is runnable.
+
+    Returns ``(path, version, warning)``. On execution failure (including Windows
+    AppLocker/WDAC ``WinError 1260`` / ``PermissionError`` or non-zero exit code),
+    returns ``(None, None, warning)``.
+    """
+    target = Path(uv_bin)
+    try:
+        proc = _run_subprocess([str(target), "--version"], timeout=timeout_s)
+    except (PermissionError, OSError, subprocess.SubprocessError) as exc:
+        warning = (
+            f"Discovered uv binary '{target}' failed execution probe ({exc}); "
+            "falling back to PipBackend."
+        )
+        return None, None, warning
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        suffix = f": {detail}" if detail else ""
+        warning = (
+            f"Discovered uv binary '{target}' exited with code {proc.returncode} during "
+            f"execution probe{suffix}; falling back to PipBackend."
+        )
+        return None, None, warning
+
+    ver = (proc.stdout or proc.stderr).strip()
+    if ver and ver.lower().startswith("uv "):
+        ver = ver.split(None, 1)[1].strip()
+    return target, (ver or None), None
+
+
+def discover_package_backend_with_warning(
     *,
     prefer_backend: Optional[str] = None,
     cache_dir: Optional[Path] = None,
     python_exe: Optional[Path] = None,
-) -> PackageBackend:
-    """Resolve the active ``PackageBackend`` (``UvBackend`` if available, else logged ``PipBackend``)."""
+    probe_timeout_s: float = _DEFAULT_UV_PROBE_TIMEOUT_S,
+) -> Tuple[PackageBackend, Optional[str]]:
+    """Resolve the active ``PackageBackend`` plus any ``uv`` execution-probe warning."""
+    global _LAST_UV_PROBE_WARNING
+
     pref = (prefer_backend or "").strip().lower()
     if pref == "pip":
-        return PipBackend(python_exe=python_exe)
+        _LAST_UV_PROBE_WARNING = None
+        return PipBackend(python_exe=python_exe), None
 
     uv_bin = discover_uv_binary()
     if uv_bin is not None:
-        return UvBackend(uv_bin, cache_dir=cache_dir)
+        probed_path, _version, warning = probe_uv_binary(uv_bin, timeout_s=probe_timeout_s)
+        if probed_path is not None:
+            _LAST_UV_PROBE_WARNING = None
+            return UvBackend(probed_path, cache_dir=cache_dir), None
+        _LAST_UV_PROBE_WARNING = warning
+        if pref == "uv":
+            raise PackageBackendError(
+                warning or f"Requested backend 'uv' failed execution probe at '{uv_bin}'."
+            )
+        _LOG.warning("%s", warning)
+        return PipBackend(python_exe=python_exe, probe_warning=warning), warning
 
+    _LAST_UV_PROBE_WARNING = None
     if pref == "uv":
         raise PackageBackendError("Requested backend 'uv', but no uv binary was discovered.")
 
@@ -1113,4 +1219,21 @@ def discover_package_backend(
         "uv binary not found via AURASPROUT_UV_PATH, AURASEED_UV_PATH, shared AuraCore tools, "
         "venv Scripts/bin, or PATH; falling back to PipBackend."
     )
-    return PipBackend(python_exe=python_exe)
+    return PipBackend(python_exe=python_exe), None
+
+
+def discover_package_backend(
+    *,
+    prefer_backend: Optional[str] = None,
+    cache_dir: Optional[Path] = None,
+    python_exe: Optional[Path] = None,
+    probe_timeout_s: float = _DEFAULT_UV_PROBE_TIMEOUT_S,
+) -> PackageBackend:
+    """Resolve the active ``PackageBackend`` (probed ``UvBackend``, else logged ``PipBackend``)."""
+    backend, _warning = discover_package_backend_with_warning(
+        prefer_backend=prefer_backend,
+        cache_dir=cache_dir,
+        python_exe=python_exe,
+        probe_timeout_s=probe_timeout_s,
+    )
+    return backend

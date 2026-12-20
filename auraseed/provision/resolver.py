@@ -24,7 +24,7 @@ from auraseed.provision.backend import (
     check_same_volume,
     default_auracore_data_dir,
     default_uv_cache_dir,
-    discover_package_backend,
+    discover_package_backend_with_warning,
     resolve_offline_mode,
 )
 
@@ -463,15 +463,29 @@ def runtime_diagnostics(
     backend: Optional[PackageBackend] = None,
     profiles: Optional[Sequence[ProfileDiagnosticsSummary]] = None,
     offline: Optional[bool] = None,
+    backend_warning: Optional[str] = None,
 ) -> RuntimeDiagnosticsSnapshot:
     """Build a Contract 4.3 ``RuntimeDiagnosticsSnapshot`` for ``mvenv_root``."""
-    active_backend = backend if backend is not None else discover_package_backend()
+    probe_warning: Optional[str] = backend_warning
+    if backend is not None:
+        active_backend = backend
+        if probe_warning is None:
+            cand_warning = getattr(active_backend, "probe_warning", None)
+            if isinstance(cand_warning, str) and cand_warning.strip():
+                probe_warning = cand_warning
+    else:
+        active_backend, discovered_warning = discover_package_backend_with_warning()
+        if probe_warning is None:
+            probe_warning = discovered_warning
+
     ver_info = active_backend.version_info()
 
     uv_cache_dir = str(default_uv_cache_dir())
     cache_same_volume = check_same_volume(Path(uv_cache_dir), Path(mvenv_root))
 
     warnings: List[str] = []
+    if probe_warning:
+        warnings.append(probe_warning)
     if ver_info.kind == "pip":
         warnings.append("Using fallback 'pip' package backend; 'uv' binary is not active.")
     if not cache_same_volume:

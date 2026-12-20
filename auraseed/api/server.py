@@ -251,7 +251,7 @@ class AuraSeedApiHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     prov = self.manager.get_mvenv_provenance(name)
-                    self._send_json(200, prov.to_dict())
+                    self._send_json(200, prov.to_dict() if hasattr(prov, "to_dict") else prov)
                 except Exception as ex:
                     self._send_error(500, f"Failed to inspect provenance: {ex}")
                 return

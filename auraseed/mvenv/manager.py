@@ -50,7 +50,11 @@ from auraseed.mvenv.generations import (
     GenerationalMvenvEngine,
     OnRelinkCallback,
 )
-from auraseed.provision.backend import IndexSpec, PackageBackend, discover_package_backend
+from auraseed.provision.backend import (
+    IndexSpec,
+    PackageBackend,
+    discover_package_backend_with_warning,
+)
 from auraseed.provision.resolver import IndexResolver, runtime_diagnostics
 
 _LOG = logging.getLogger(__name__)
@@ -72,12 +76,13 @@ class MvenvManager:
         self.root_path = self._resolve_root_path(root_path)
         self.catalog = MvenvCatalog(self.root_path)
         self._backend: Optional[PackageBackend] = backend
+        self._backend_warning: Optional[str] = None
         self._index_resolver: Optional[IndexResolver] = index_resolver
         self.retain_retired_count: int = max(0, int(retain_retired_count))
 
     def _get_backend(self) -> PackageBackend:
         if self._backend is None:
-            self._backend = discover_package_backend()
+            self._backend, self._backend_warning = discover_package_backend_with_warning()
         return self._backend
 
     def _get_index_resolver(self) -> IndexResolver:
@@ -244,6 +249,7 @@ class MvenvManager:
             backend=self._get_backend(),
             profiles=summaries,
             offline=offline,
+            backend_warning=self._backend_warning,
         )
 
     @staticmethod
@@ -1625,17 +1631,28 @@ class MvenvManager:
         if not venv_dir.exists() or not venv_dir.is_dir():
             raise KeyError(f"Managed venv directory for '{name}' not found at '{venv_dir}'.")
 
+        scan_dir = venv_dir
+        if rec.active_generation_id:
+            gen_reg = self.list_generations(rec.name)
+            active_gen = (
+                gen_reg.generations.get(rec.active_generation_id) if gen_reg is not None else None
+            )
+            if active_gen is not None and Path(active_gen.path).is_dir():
+                scan_dir = Path(active_gen.path)
+            elif (venv_dir / rec.active_generation_id).is_dir():
+                scan_dir = venv_dir / rec.active_generation_id
+
         py_exe = (
-            Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(venv_dir)
+            Path(rec.python_path) if rec.python_path else MvenvCatalog._find_python_exe(scan_dir)
         )
         py_version = (rec.python_version or "").strip()
         if not py_version or py_version.lower() == "unknown":
-            py_version = self._read_pyvenv_cfg_version(venv_dir) or "unknown"
+            py_version = self._read_pyvenv_cfg_version(scan_dir) or "unknown"
 
         discovered_pkgs: List[Dict[str, Any]] = []
         seen_pkgs: set[tuple[str, str, bool]] = set()
 
-        for sp_dir in self._find_venv_site_packages(venv_dir):
+        for sp_dir in self._find_venv_site_packages(scan_dir):
             try:
                 with os.scandir(sp_dir) as it:
                     entries = [e for e in it if e.is_dir() and e.name.endswith(".dist-info")]
