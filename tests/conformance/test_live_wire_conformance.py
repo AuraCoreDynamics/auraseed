@@ -156,6 +156,8 @@ def test_live_wire_conformance_cli_http_openapi_and_version(tmp_path: Path) -> N
         assert prov_payload["mvenv_name"] == "conf-prof"
         assert prov_payload["provenance_digest"].startswith("sha256:")
         assert isinstance(prov_payload["packages"], list)
+        assert prov_payload["package_count"] >= 1
+        assert "live-conf-pkg" in [p["name"].lower() for p in prov_payload["packages"]]
         assert prov_payload["package_count"] == len(prov_payload["packages"])
 
         st_gc, gc_payload = _http_json(
