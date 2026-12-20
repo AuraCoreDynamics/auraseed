@@ -71,7 +71,6 @@ def test_wheel_build_includes_openapi_json_and_zero_runtime_deps(tmp_path: Path)
             "pip",
             "wheel",
             "--no-deps",
-            "--no-build-isolation",
             "--wheel-dir",
             str(dist_dir),
             str(_REPO_ROOT),
