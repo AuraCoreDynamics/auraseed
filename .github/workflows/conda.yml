@@ -30,7 +30,7 @@ jobs:
         shell: bash -el {0}
         run: |
           mkdir -p conda-bld
-          conda-build recipe \
+          conda run -n base conda-build recipe \
             --output-folder conda-bld \
             -c conda-forge
 

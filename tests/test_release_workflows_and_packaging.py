@@ -52,13 +52,16 @@ def test_publish_workflow_skips_editable_self_on_pip_audit() -> None:
             f"publish.yml pip-audit must pass --skip-editable to avoid failing on "
             f"unpublished local version: {line}"
         )
+        assert "--strict" not in line, (
+            f"publish.yml pip-audit must not combine --strict with --skip-editable "
+            f"(pip-audit exits 1 on skipped editable distributions under --strict): {line}"
+        )
 
 
 def test_conda_workflow_installs_conda_build_in_base_and_calls_conda_build() -> None:
     conda_yml = (_REPO_ROOT / ".github" / "workflows" / "conda.yml").read_text(encoding="utf-8")
     assert "conda install -n base -y conda-build" in conda_yml
-    assert "conda-build recipe" in conda_yml
-    assert "conda build recipe" not in conda_yml
+    assert "conda run -n base conda-build recipe" in conda_yml
 
 
 def test_wheel_build_includes_openapi_json_and_zero_runtime_deps(tmp_path: Path) -> None:

@@ -22,7 +22,7 @@ jobs:
         ruff check .
         ruff format --check .
         pytest tests/ -v
-        pip-audit --strict --skip-editable
+        pip-audit --skip-editable
 
   build:
     name: Build distribution 📦
