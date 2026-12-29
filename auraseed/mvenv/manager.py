@@ -654,12 +654,26 @@ class MvenvManager:
             prog_lower = prog.lower()
             if prog_lower in ("python", "python3", "python.exe", "python3.exe"):
                 resolved_prog = str(py_exe)
-            elif (
-                prog_lower in ("pip", "pip3", "pip.exe")
-                and rec.pip_path
-                and Path(rec.pip_path).exists()
-            ):
-                resolved_prog = str(rec.pip_path)
+            elif prog_lower in ("pip", "pip3", "pip.exe"):
+                if rec.pip_path and Path(rec.pip_path).exists():
+                    resolved_prog = str(rec.pip_path)
+                else:
+                    local_pip = MvenvCatalog._find_pip_exe(venv_dir)
+                    if local_pip and local_pip.exists():
+                        resolved_prog = str(local_pip)
+                    else:
+                        uv_name = "uv.exe" if is_win else "uv"
+                        local_uv = scripts_dir / uv_name
+                        if local_uv.is_file():
+                            raise RuntimeError(
+                                f"pip is not seeded in mvenv '{rec.name}' (managed via uv). "
+                                f"Use 'auraseed mvenv install {rec.name} ...' or "
+                                f"'{local_uv} pip --python {py_exe} ...'."
+                            )
+                        raise RuntimeError(
+                            f"pip is not seeded in mvenv '{rec.name}'. "
+                            f"Use 'auraseed mvenv install {rec.name} ...' instead of invoking host pip."
+                        )
             else:
                 resolved_prog = prog
                 candidate_names = (

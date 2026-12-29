@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import shutil
 import tempfile
@@ -5,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from auraseed.mvenv.manager import MvenvManager
-from auraseed.mvenv.models import MvenvCreateRequest
+from auraseed.mvenv.models import MvenvCreateRequest, MvenvRecord
 
 
 class TestMvenvManager(unittest.TestCase):
@@ -261,6 +263,97 @@ class TestMvenvManager(unittest.TestCase):
         )
         self.assertEqual(run_res.returncode, 0, run_res.stderr or run_res.stdout)
         self.assertIn("SOV_DISCOVER_OK", run_res.stdout)
+
+    def test_run_pip_without_seeded_pip_raises_instead_of_host_fallback(self) -> None:
+        root = Path(self.temp_dir)
+        env_dir = root / "uv-no-pip"
+        scripts_dir = env_dir / ("Scripts" if os.name == "nt" else "bin")
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        py_name = "python.exe" if os.name == "nt" else "python"
+        uv_name = "uv.exe" if os.name == "nt" else "uv"
+        py_path = scripts_dir / py_name
+        uv_path = scripts_dir / uv_name
+        py_path.write_bytes(b"")
+        uv_path.write_bytes(b"")
+
+        rec = MvenvRecord(
+            name="uv-no-pip",
+            path=str(env_dir),
+            python_path=str(py_path),
+            pip_path="",
+            python_version="3.14.0",
+            base_interpreter=sys.executable,
+            created_at="2026-12-29T00:00:00+00:00",
+            updated_at="2026-12-29T00:00:00+00:00",
+            packages=[],
+            size_bytes=0,
+            is_sovereign=True,
+        )
+        self.manager.catalog.save_record(rec)
+
+        with self.assertRaises(RuntimeError) as ctx:
+            self.manager.run_in_venv("uv-no-pip", command=["pip", "list"])
+        self.assertIn("managed via uv", str(ctx.exception))
+        self.assertIn("auraseed mvenv install uv-no-pip", str(ctx.exception))
+
+    def test_mvenv_info_cli_reports_uv_when_pip_not_seeded(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from auraseed.__main__ import main as auraseed_main
+
+        root = Path(self.temp_dir)
+        env_dir = root / "uv-info-env"
+        scripts_dir = env_dir / ("Scripts" if os.name == "nt" else "bin")
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        py_name = "python.exe" if os.name == "nt" else "python"
+        uv_name = "uv.exe" if os.name == "nt" else "uv"
+        py_path = scripts_dir / py_name
+        uv_path = scripts_dir / uv_name
+        py_path.write_bytes(b"")
+        uv_path.write_bytes(b"")
+
+        rec = MvenvRecord(
+            name="uv-info-env",
+            path=str(env_dir),
+            python_path=str(py_path),
+            pip_path="",
+            python_version="3.14.0",
+            base_interpreter=sys.executable,
+            created_at="2026-12-29T00:00:00+00:00",
+            updated_at="2026-12-29T00:00:00+00:00",
+            packages=[],
+            size_bytes=0,
+            is_sovereign=True,
+        )
+        self.manager.catalog.save_record(rec)
+
+        buf_json = io.StringIO()
+        with (
+            patch.object(
+                sys,
+                "argv",
+                ["auraseed", "mvenv", "info", "uv-info-env", "--root", str(root), "--json"],
+            ),
+            redirect_stdout(buf_json),
+        ):
+            rc_json = auraseed_main()
+        self.assertEqual(rc_json, 0)
+        payload = json.loads(buf_json.getvalue())
+        self.assertEqual(payload["pip_path"], "")
+        self.assertEqual(payload["package_manager"], "uv")
+        self.assertEqual(payload["uv_path"], str(uv_path))
+
+        buf_txt = io.StringIO()
+        with (
+            patch.object(
+                sys, "argv", ["auraseed", "mvenv", "info", "uv-info-env", "--root", str(root)]
+            ),
+            redirect_stdout(buf_txt),
+        ):
+            rc_txt = auraseed_main()
+        self.assertEqual(rc_txt, 0)
+        self.assertIn("not seeded; managed via uv", buf_txt.getvalue())
 
 
 if __name__ == "__main__":

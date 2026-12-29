@@ -653,12 +653,26 @@ def handle_mvenv_cli(args: List[str]) -> int:
         if not rec:
             print(f"Mvenv '{parsed.name}' not found.", file=sys.stderr)
             return 1
+        is_win = platform.system().lower() == "windows"
+        scripts_sub = "Scripts" if is_win else "bin"
+        uv_candidate = Path(rec.path) / scripts_sub / ("uv.exe" if is_win else "uv")
+        has_local_uv = not rec.pip_path and uv_candidate.is_file()
         if getattr(parsed, "json", False):
-            print(json.dumps(rec.to_dict(), indent=2))
+            payload = rec.to_dict()
+            if has_local_uv:
+                payload["package_manager"] = "uv"
+                payload["uv_path"] = str(uv_candidate)
+            print(json.dumps(payload, indent=2))
         else:
             print(f"Managed Venv: {rec.name}")
             print(f"  Path:             {rec.path}")
             print(f"  Python Path:      {rec.python_path}")
+            if rec.pip_path:
+                print(f"  Pip Path:         {rec.pip_path}")
+            elif has_local_uv:
+                print(f"  Pip Path:         (not seeded; managed via uv: {uv_candidate})")
+            else:
+                print("  Pip Path:         (not seeded)")
             print(f"  Python Version:   {rec.python_version}")
             print(f"  Sovereign:        {rec.is_sovereign}")
             print(f"  Disk Size:        {rec.size_bytes / (1024 * 1024):.1f} MB")
