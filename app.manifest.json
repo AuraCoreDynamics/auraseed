@@ -29,6 +29,14 @@
       "description": "Launch AuraSeed Sovereign Runtime & MVenv Manager desktop UI"
     }
   ],
+  "cliEntryPoints": [
+    {
+      "name": "auraseed",
+      "context": "Python",
+      "entryCommand": "-m auraseed",
+      "description": "AuraSeed Runtime & MVenv management CLI"
+    }
+  ],
   "distribution": {
     "channels": ["stable"],
     "artifacts": ["assets/*.ico", "assets/*.png"],
